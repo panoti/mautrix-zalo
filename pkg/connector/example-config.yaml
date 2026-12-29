@@ -1,0 +1,5 @@
+# Encrypts the Zalo session in the database. Make one with: openssl rand -hex 32
+# Without the same key again, everyone has to log in anew.
+session_key: ""
+# How many members of a group are added to a new room. The others appear when they write.
+max_group_members: 100

@@ -1,0 +1,118 @@
+// Package connector is the Zalo side of the bridge, for the mautrix framework bridgev2.
+package connector
+
+import (
+	"context"
+	"crypto/cipher"
+	_ "embed"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"os"
+
+	zca "github.com/panoti/zca-go"
+	"go.mau.fi/util/configupgrade"
+	"maunium.net/go/mautrix/bridgev2"
+	"maunium.net/go/mautrix/bridgev2/commands"
+	"maunium.net/go/mautrix/bridgev2/database"
+)
+
+// Config is the "network" part of the settings.
+type Config struct {
+	// SessionKey encrypts the Zalo session in the database: 64 hexadecimal characters.
+	SessionKey string `yaml:"session_key"`
+	// MaxGroupMembers is how many members of a group are added to a new room. The others appear when they write.
+	MaxGroupMembers int `yaml:"max_group_members"`
+}
+
+//go:embed example-config.yaml
+var exampleConfig string
+
+// ZaloConnector connects the framework to Zalo.
+type ZaloConnector struct {
+	Bridge *bridgev2.Bridge
+	Config Config
+	Zalo   Zalo
+
+	seal cipher.AEAD
+}
+
+var (
+	_ bridgev2.NetworkConnector            = (*ZaloConnector)(nil)
+	_ bridgev2.ConfigValidatingNetwork     = (*ZaloConnector)(nil)
+	_ bridgev2.IdentifierValidatingNetwork = (*ZaloConnector)(nil)
+)
+
+func (zc *ZaloConnector) Init(bridge *bridgev2.Bridge) {
+	zc.Bridge = bridge
+	if zc.Zalo == nil {
+		zc.Zalo = realZalo{zca.Options{Logger: slog.New(slog.NewJSONHandler(os.Stdout, nil))}}
+	}
+	if processor, ok := bridge.Commands.(*commands.Processor); ok {
+		processor.AddHandlers(cmdOpen, cmdReconnect)
+	}
+}
+
+func (zc *ZaloConnector) Start(context.Context) error { return nil }
+
+func (zc *ZaloConnector) GetName() bridgev2.BridgeName {
+	return bridgev2.BridgeName{
+		DisplayName:          "Zalo",
+		NetworkURL:           "https://zalo.me",
+		NetworkID:            "zalo",
+		BeeperBridgeType:     "github.com/panoti/mautrix-zalo",
+		DefaultPort:          29341,
+		DefaultCommandPrefix: "!zalo",
+	}
+}
+
+func (zc *ZaloConnector) GetConfig() (example string, data any, upgrader configupgrade.Upgrader) {
+	return exampleConfig, &zc.Config, configupgrade.SimpleUpgrader(func(helper configupgrade.Helper) {
+		helper.Copy(configupgrade.Str, "session_key")
+		helper.Copy(configupgrade.Int, "max_group_members")
+	})
+}
+
+func (zc *ZaloConnector) ValidateConfig() (err error) {
+	if zc.Config.MaxGroupMembers <= 0 {
+		return errors.New("network.max_group_members must be more than 0")
+	}
+	zc.seal, err = newSeal(zc.Config.SessionKey)
+	return err
+}
+
+// UserLoginMetadata is what the bridge remembers of a Zalo account.
+type UserLoginMetadata struct {
+	// Session is the encrypted login.
+	Session []byte `json:"session,omitempty"`
+	// Paused means Zalo Web took over. The bridge stays away until its user says otherwise.
+	Paused bool `json:"paused,omitempty"`
+}
+
+// MessageMetadata is what Zalo wants to know when a message is replied to.
+type MessageMetadata struct {
+	CliMsgID string `json:"cli_msg_id,omitempty"`
+	MsgType  string `json:"msg_type,omitempty"`
+	TS       string `json:"ts,omitempty"`
+	TTL      int    `json:"ttl,omitempty"`
+	// Content is only kept for what isn't a text: a photo, a file... Texts are read back from Matrix.
+	Content json.RawMessage `json:"content,omitempty"`
+}
+
+func (zc *ZaloConnector) GetDBMetaTypes() database.MetaTypes {
+	return database.MetaTypes{
+		UserLogin: func() any { return &UserLoginMetadata{} },
+		Message:   func() any { return &MessageMetadata{} },
+	}
+}
+
+func (zc *ZaloConnector) GetCapabilities() *bridgev2.NetworkGeneralCapabilities {
+	return &bridgev2.NetworkGeneralCapabilities{}
+}
+
+func (zc *ZaloConnector) GetBridgeInfoVersion() (info, capabilities int) { return 1, 1 }
+
+func (zc *ZaloConnector) LoadUserLogin(_ context.Context, login *bridgev2.UserLogin) error {
+	login.Client = &ZaloClient{connector: zc, login: login}
+	return nil
+}

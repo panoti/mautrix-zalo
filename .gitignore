@@ -1,0 +1,8 @@
+/mautrix-zalo
+/testbridge
+config*.yaml
+registration*.yaml
+*.db*
+*.log
+session*.json
+!pkg/connector/example-config.yaml

@@ -1,9 +1,49 @@
 # mautrix-zalo
 
-A Matrix-Zalo puppeting bridge.
+A Matrix-Zalo puppeting bridge: read and answer your Zalo chats from any Matrix client.
 
-Nothing works yet. It will be built on [zca-go](https://github.com/panoti/zca-go), the unofficial Zalo Web API in Go, and
+Built on [zca-go](https://github.com/panoti/zca-go), the unofficial Zalo Web API in Go, and
 [mautrix-go](https://github.com/mautrix/go).
+
+> [!WARNING]
+> Zalo has no official API for personal accounts. Using this can get your account restricted or banned.
+> Zalo allows one web session per account: opening Zalo Web or Zalo PC takes the session away from the bridge.
+
+## Features
+
+| | Zalo → Matrix | Matrix → Zalo |
+|---|---|---|
+| Text, styles, mentions, replies | ✔ | ✔ |
+| Messages sent from your phone | ✔ | |
+| Messages missed while offline | ✔ | |
+| Recalled messages, typing, read receipts | ✔ | |
+| Group name, picture, members, recent history | ✔ | |
+| Photos, files, voice, stickers | as a link | |
+| Reactions | | |
+
+## Installation
+
+You need a Matrix homeserver you can register an appservice on. A PostgreSQL database is recommended.
+
+```sh
+docker run --rm --entrypoint mautrix-zalo ghcr.io/panoti/mautrix-zalo:v0.1.0 -e -c /dev/stdout > config.yaml
+```
+
+Edit `config.yaml`, set `network.session_key` to the output of `openssl rand -hex 32`, then create the registration
+and start the bridge as described in the [mautrix documentation](https://docs.mau.fi/bridges/go/setup.html).
+
+To build it yourself you need Go 1.26 and a C compiler:
+
+```sh
+GOEXPERIMENT=jsonv2 go build -tags goolm ./cmd/mautrix-zalo
+```
+
+## Usage
+
+Start a chat with the bridge bot and send `login qr`, then scan the code with the Zalo app. Chats appear when their next
+message arrives; `open <part of a name>` opens one right away. `help` lists every command.
+
+If Zalo Web takes over, the bridge says so and stops. Send `reconnect` to continue.
 
 ## License
 
