@@ -428,7 +428,7 @@ func TestBridge(t *testing.T) {
 		t.Error("a new message didn't wait for the old ones")
 	}
 	w.zalo("POST", "/phone?say=yes", nil, nil)
-	w.message(admin, bot, "2 get their room now")
+	w.message(admin, bot, "2 chats have their room now")
 	cuong := w.message("", ghost("9993"), "tin mới").RoomID
 	w.message("", ghost("9992"), "nhóm hôm kia")
 	var texts []string

@@ -143,12 +143,13 @@ func (c *ZaloClient) phoneSync(ctx context.Context, account Account) string {
 	}
 	log.Info().Int("chats", len(answer.Conversations)).Int("failed_parts", answer.Failed).
 		Any("shapes", shapes(answer.Conversations)).Msg("Got chats from the phone")
+	c.tell(ctx, "Got the latest chats from your phone. Making their rooms now.")
 	opened, kept, err := c.openSynced(ctx, account, answer.Conversations)
 	if err != nil {
 		log.Err(err).Msg("Failed to open the chats from the phone")
-		return fmt.Sprintf("Got the chats from your phone, but failed to open their rooms: %v", err)
+		return fmt.Sprintf("Failed to make all rooms: %v. %d are done. Send `sync` to go on.", err, opened)
 	}
-	result := fmt.Sprintf("Got the latest chats from your phone: %d get their room now.", opened)
+	result := fmt.Sprintf("Done: %d chats have their room now.", opened)
 	if kept > 0 {
 		result += fmt.Sprintf(" %d had messages here already and stay as they are.", kept)
 	}
@@ -173,7 +174,10 @@ func phoneError(err error) string {
 	return why + " Send `sync` to try again. Without it, a chat gets its room with its next message."
 }
 
-// openSynced makes the rooms. The chat with the newest message comes last, so that it is on top in every app.
+const roomTimeout = 2 * time.Minute
+
+// openSynced makes the rooms. The chat with the newest message comes last, so that it is on top in every app. One room
+// after the other: the framework isn't safe when two new rooms have the same person, and Zalo gets fewer calls at once.
 func (c *ZaloClient) openSynced(ctx context.Context, account Account, chats []api.SyncedConversation) (opened, kept int, err error) {
 	var groups, people []model.ID
 	chats = slices.DeleteFunc(slices.Clone(chats), func(chat api.SyncedConversation) bool {
@@ -223,9 +227,11 @@ func (c *ZaloClient) openSynced(ctx context.Context, account Account, chats []ap
 				info.Members.MemberMap.Set(other)
 			}
 		}
+		made := make(chan bool, 1)
 		c.send(&simplevent.ChatResync{
 			EventMeta: simplevent.EventMeta{
 				Type: bridgev2.RemoteEventChatResync, PortalKey: key, Sender: c.sender(c.ownID()), CreatePortal: true,
+				PostHandleFunc: func(_ context.Context, portal *bridgev2.Portal) { made <- portal.MXID != "" },
 			},
 			ChatInfo:        info,
 			LatestMessageTS: chat.LastTS.Time(),
@@ -234,7 +240,16 @@ func (c *ZaloClient) openSynced(ctx context.Context, account Account, chats []ap
 			},
 			BundledBackfillData: chat.Messages,
 		})
-		opened++
+		select {
+		case ok := <-made:
+			if ok {
+				opened++
+			}
+		case <-time.After(roomTimeout):
+			c.login.Log.Warn().Str("portal_id", string(key.ID)).Msg("A room takes long to make, going on with the next one")
+		case <-ctx.Done():
+			return opened, kept, ctx.Err()
+		}
 	}
 	return opened, kept, nil
 }
