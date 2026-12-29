@@ -40,6 +40,7 @@ type world struct {
 	client *mautrix.Client
 	dir    string
 	bridge *exec.Cmd
+	exited chan error
 
 	mu     sync.Mutex
 	events []*event.Event
@@ -129,6 +130,11 @@ func (w *world) eventually(what string, check func() bool) {
 		if check() {
 			return
 		}
+		select {
+		case err := <-w.exited:
+			w.t.Fatalf("the bridge stopped (%v) before: %s", err, what)
+		default:
+		}
 	}
 	w.dump()
 	w.t.Fatalf("waited too long for: %s", what)
@@ -137,8 +143,10 @@ func (w *world) eventually(what string, check func() bool) {
 func (w *world) dump() {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	for _, e := range w.events[max(0, len(w.events)-25):] {
-		w.t.Logf("%s %s %s %v", e.RoomID, e.Sender, e.Type.Type, e.Content.Raw)
+	for _, e := range w.events[max(0, len(w.events)-40):] {
+		if e.Type == event.EventMessage || e.Type == event.StateMember || e.Type == event.EventRedaction {
+			w.t.Logf("%.8s %s %s %.300v", e.RoomID, e.Sender, e.Type.Type, e.Content.Raw)
+		}
 	}
 }
 
@@ -244,12 +252,12 @@ func (w *world) receive(kind int, from, to string, content any, more map[string]
 
 func (w *world) startBridge() {
 	w.t.Helper()
-	log, err := os.OpenFile(env(w.t, "BRIDGE_LOG"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	log, err := os.OpenFile(env(w.t, "TEST_LOG"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
 		w.t.Fatal(err)
 	}
 	defer log.Close()
-	w.bridge = exec.Command(env(w.t, "BRIDGE"), "--no-update", "-c", filepath.Join(w.dir, "config.yaml"))
+	w.bridge = exec.Command(env(w.t, "TEST_BRIDGE"), "--no-update", "-c", filepath.Join(w.dir, "config.yaml"))
 	w.bridge.Stdout, w.bridge.Stderr = log, log
 	w.bridge.Env = append(os.Environ(),
 		"FAKE_ADDRESS="+fakeAt, "FAKE_STATE="+filepath.Join(w.dir, "zalo.json"),
@@ -258,6 +266,8 @@ func (w *world) startBridge() {
 	if err := w.bridge.Start(); err != nil {
 		w.t.Fatal(err)
 	}
+	w.exited = make(chan error, 1)
+	go func(bridge *exec.Cmd, exited chan<- error) { exited <- bridge.Wait() }(w.bridge, w.exited)
 	w.eventually("the bridge to answer", func() bool {
 		response, err := http.Get("http://" + fakeAt + "/state")
 		if err == nil {
@@ -270,8 +280,14 @@ func (w *world) startBridge() {
 func (w *world) stopBridge() {
 	w.t.Helper()
 	_ = w.bridge.Process.Signal(syscall.SIGTERM)
-	if err := w.bridge.Wait(); err != nil {
-		w.t.Errorf("the bridge stopped with %v", err)
+	select {
+	case err := <-w.exited:
+		if err != nil {
+			w.t.Errorf("the bridge stopped with %v", err)
+		}
+	case <-time.After(30 * time.Second):
+		_ = w.bridge.Process.Kill()
+		w.t.Fatal("the bridge doesn't stop")
 	}
 }
 

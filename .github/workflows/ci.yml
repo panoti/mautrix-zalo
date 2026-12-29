@@ -60,8 +60,8 @@ jobs:
     env:
       MATRIX_URL: http://127.0.0.1:8008
       DATABASE_URL: postgres://postgres:made-up@127.0.0.1/postgres?sslmode=disable
-      BRIDGE_LOG: ${{ github.workspace }}/bridge.log
-      BRIDGE: ${{ github.workspace }}/testbridge
+      TEST_LOG: ${{ github.workspace }}/bridge.log
+      TEST_BRIDGE: ${{ github.workspace }}/testbridge
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
