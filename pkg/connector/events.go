@@ -57,6 +57,9 @@ func (c *ZaloClient) handleEvent(ctx context.Context, account Account, e model.E
 	case *model.OldMessages:
 		c.oldMessages(ctx, account, e)
 		return
+	case *model.SyncEvent:
+		c.login.Log.Info().Str("act", e.Act).Strs("fields", signalFields(e.Data)).Msg("Signal from the phone")
+		return
 	}
 	c.catchUp.mu.Lock()
 	defer c.catchUp.mu.Unlock()

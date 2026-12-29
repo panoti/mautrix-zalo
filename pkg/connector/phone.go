@@ -122,6 +122,7 @@ func (c *ZaloClient) phoneSync(ctx context.Context, account Account) string {
 	said := map[api.SyncDeviceStatus]bool{}
 	answer, err := account.SyncMessages(ctx, api.SyncMessagesOptions{
 		MaxConversations: c.connector.Config.SyncChats,
+		BatchTimeout:     time.Minute,
 		OnProgress: func(p api.SyncProgress) {
 			log.Info().Int("device_status", int(p.DeviceStatus)).Int("chats", p.Conversations).Int("done", p.Done).
 				Int("messages", p.Messages).Msg("Getting chats from the phone")
@@ -287,6 +288,36 @@ func shapes(chats []api.SyncedConversation) map[string]int {
 		}
 	}
 	return count
+}
+
+// signalFields describes a signal of the phone for the log: the names of its fields, and the values of those that are
+// only codes and counters.
+func signalFields(data model.JSONText) []string {
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(data, &fields) != nil {
+		return []string{"not an object"}
+	}
+	var found []string
+	for _, name := range slices.Sorted(maps.Keys(fields)) {
+		value := string(fields[name])
+		switch name {
+		case "idx", "isLast", "err", "errorCode", "batchType", "status", "user_action":
+			value = value[:min(len(value), 12)]
+		default:
+			switch value[0] {
+			case '"':
+				value = "text"
+			case '{':
+				value = "object"
+			case '[':
+				value = "list"
+			default:
+				value = "value"
+			}
+		}
+		found = append(found, name+"="+value)
+	}
+	return found
 }
 
 func syncedMessages(list []api.SyncedMessage) (messages []*model.Message) {

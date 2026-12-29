@@ -132,6 +132,16 @@ func TestShapes(t *testing.T) {
 	}
 }
 
+func TestSignalFields(t *testing.T) {
+	got := signalFields(model.JSONText(`{"syncId":"secret","idx":3,"isLast":"1","msgUrl":"https://secret","scopes":[{"a":1}],"status":4,"x":5}`))
+	if want := "idx=3 isLast=\"1\" msgUrl=text scopes=list status=4 syncId=text x=value"; strings.Join(got, " ") != want {
+		t.Errorf("got %v", got)
+	}
+	if got := signalFields(nil); len(got) != 1 {
+		t.Errorf("got %v", got)
+	}
+}
+
 func TestPick(t *testing.T) {
 	all := []match{{"u:9991", "Đường An"}, {"u:9992", "An"}, {"g:9993", "Nhóm An Bình"}, {"g:9994", "Cà phê"}}
 	for query, want := range map[string]string{
