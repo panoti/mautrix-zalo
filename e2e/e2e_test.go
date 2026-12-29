@@ -277,6 +277,8 @@ func (w *world) startBridge() {
 		response.Body.Close()
 		return response.StatusCode == http.StatusOK
 	})
+	// The framework still finishes its start, and has a race with a command that comes at that moment.
+	time.Sleep(500 * time.Millisecond)
 }
 
 func (w *world) stopBridge() {
