@@ -49,6 +49,7 @@ type ZaloClient struct {
 
 	sending sync.Mutex // one message at a time for the whole account
 	catchUp catchUp
+	phone   phone
 }
 
 var (

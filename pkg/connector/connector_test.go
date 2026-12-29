@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	zca "github.com/panoti/zca-go"
+	"github.com/panoti/zca-go/api"
 	"github.com/panoti/zca-go/model"
 	"maunium.net/go/mautrix/bridgev2/networkid"
 	"maunium.net/go/mautrix/event"
@@ -70,6 +71,8 @@ func TestDescribe(t *testing.T) {
 		{"chat.link", `{"title":"xem","href":"https://example.com"}`, "m.text", "xem\nhttps://example.com"},
 		{"chat.recommended", `{"action":"recommened.user","title":"An"}`, "m.text", "👤 Contact\nAn"},
 		{"chat.ecard", `{"title":"","description":"Hai bạn đã kết bạn"}`, "m.notice", "Hai bạn đã kết bạn"},
+		{"phone.35", `{"title":"Đổi hình nền"}`, "m.notice", "Đổi hình nền"},
+		{"phone.99", `{}`, "m.notice", "Unsupported message (phone.99), see it in Zalo"},
 		{"chat.new", `{}`, "m.notice", "Unsupported message (chat.new), see it in Zalo"},
 	} {
 		got := describe(model.MessageData{MsgType: test.kind, Content: model.Content{Object: json.RawMessage(test.content)}})
@@ -104,6 +107,28 @@ func TestRecalled(t *testing.T) {
 	}
 	if n := len(meta.Recalled); n != maxRecalled || meta.Recalled[0] != "10" || meta.Recalled[n-1] != "509" {
 		t.Errorf("%d recalled messages are kept: %v", n, meta.Recalled)
+	}
+}
+
+func TestShapes(t *testing.T) {
+	message := func(id, sender model.ID, kind string, content model.Content) api.SyncedMessage {
+		return api.SyncedMessage{Message: model.Message{Data: model.MessageData{MsgID: id, UIDFrom: sender, MsgType: kind, Content: content}}}
+	}
+	list := []api.SyncedMessage{
+		message("1", "9991", "webchat", model.Content{Text: "secret"}),
+		message("2", "9991", "webchat", model.Content{Text: "secret"}),
+		message("", "9991", "webchat", model.Content{Text: "secret"}),
+		message("3", "", "phone.35", model.Content{}),
+		message("4", "9991", "chat.photo", model.Content{Object: json.RawMessage(`{"title":"secret","href":"https://secret","params":"{\"hd\":\"secret\"}"}`)}),
+	}
+	want := map[string]int{
+		"chat without id": 1, "webchat": 2, "webchat no-id": 1, "phone.35 empty no-sender": 1, "chat.photo object  params(hd) href": 1,
+	}
+	if got := shapes([]api.SyncedConversation{{Messages: list}}); !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v", got)
+	}
+	if got := syncedMessages(list); len(got) != 3 || got[2].Data.MsgID != "4" {
+		t.Errorf("usable: %v", got)
 	}
 }
 

@@ -25,6 +25,8 @@ type Config struct {
 	SessionKey string `yaml:"session_key"`
 	// MaxGroupMembers is how many members of a group are added to a new room. The others appear when they write.
 	MaxGroupMembers int `yaml:"max_group_members"`
+	// SyncChats is how many of the latest chats the phone is asked for after a login. 0 turns that off.
+	SyncChats int `yaml:"sync_chats"`
 }
 
 //go:embed example-config.yaml
@@ -51,7 +53,7 @@ func (zc *ZaloConnector) Init(bridge *bridgev2.Bridge) {
 		zc.Zalo = realZalo{zca.Options{Logger: slog.New(slog.NewJSONHandler(os.Stdout, nil))}}
 	}
 	if processor, ok := bridge.Commands.(*commands.Processor); ok {
-		processor.AddHandlers(cmdOpen, cmdReconnect)
+		processor.AddHandlers(cmdOpen, cmdReconnect, cmdSync)
 	}
 }
 
@@ -72,12 +74,16 @@ func (zc *ZaloConnector) GetConfig() (example string, data any, upgrader configu
 	return exampleConfig, &zc.Config, configupgrade.SimpleUpgrader(func(helper configupgrade.Helper) {
 		helper.Copy(configupgrade.Str, "session_key")
 		helper.Copy(configupgrade.Int, "max_group_members")
+		helper.Copy(configupgrade.Int, "sync_chats")
 	})
 }
 
 func (zc *ZaloConnector) ValidateConfig() (err error) {
 	if zc.Config.MaxGroupMembers <= 0 {
 		return errors.New("network.max_group_members must be more than 0")
+	}
+	if zc.Config.SyncChats < 0 {
+		return errors.New("network.sync_chats must not be less than 0")
 	}
 	zc.seal, err = newSeal(zc.Config.SessionKey)
 	return err

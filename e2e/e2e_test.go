@@ -297,6 +297,7 @@ const config = `
 env_config_prefix: BRIDGE_
 network:
   max_group_members: 100
+  sync_chats: 30
 bridge:
   command_prefix: "!zalo"
   personal_filtering_spaces: true
@@ -418,6 +419,43 @@ func TestBridge(t *testing.T) {
 	if n := w.state().Logins; n != 0 {
 		t.Errorf("the QR login was followed by %d more logins, want 0", n)
 	}
+
+	// The phone sends its latest chats once its owner agrees. What arrives meanwhile comes after the old messages.
+	w.message(admin, bot, "Your phone asks")
+	w.receive(0, "9993", "0", "tin mới", nil)
+	time.Sleep(time.Second)
+	if len(w.find("", "", "tin mới")) != 0 {
+		t.Error("a new message didn't wait for the old ones")
+	}
+	w.zalo("POST", "/phone?say=yes", nil, nil)
+	w.message(admin, bot, "2 get their room now")
+	cuong := w.message("", ghost("9993"), "tin mới").RoomID
+	w.message("", ghost("9992"), "nhóm hôm kia")
+	var texts []string
+	for _, e := range w.find(cuong, "", "") {
+		texts = append(texts, e.Content.AsMessage().Body)
+	}
+	if got := strings.Join(texts, "|"); got != "hôm kia hỏi|hôm kia đáp|Hai bạn đã kết bạn|tin mới" {
+		t.Errorf("the chat from the phone has %q", got)
+	}
+	answered := w.message(cuong, me, "hôm kia đáp")
+	if answered.Content.AsMessage().RelatesTo.GetReplyTo() != w.message(cuong, ghost("9993"), "hôm kia hỏi").ID {
+		t.Error("a reply from the phone lost what it replies to")
+	}
+	if age := time.Since(time.UnixMilli(answered.Timestamp)); age < 47*time.Hour {
+		t.Errorf("a message from the phone is only %v old", age)
+	}
+
+	// Again: nothing comes twice, and a no is no harm.
+	w.say(admin, "sync")
+	w.message(admin, bot, "Asking your phone")
+	w.zalo("POST", "/phone?say=yes", nil, nil)
+	w.message(admin, bot, "2 had messages here already")
+	w.once("", "nhóm hôm kia")
+	w.once(cuong, "hôm kia hỏi")
+	w.say(admin, "sync")
+	w.zalo("POST", "/phone?say=no", nil, nil)
+	w.message(admin, bot, "declined on your phone")
 
 	// A chat with one person: a room appears, and a text goes both ways.
 	first := w.receive(0, "9991", "0", "chào anh", nil)

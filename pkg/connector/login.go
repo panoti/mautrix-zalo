@@ -147,11 +147,16 @@ func (q *qrLogin) finish(ctx context.Context, account Account) (*bridgev2.LoginS
 	if err != nil {
 		return nil, fmt.Errorf("failed to save the login: %w", err)
 	}
-	login.Client.(*ZaloClient).start(account)
+	client := login.Client.(*ZaloClient)
+	next := "A chat gets its room with its next message. To open one now, send `open` and a part of its name."
+	if q.connector.Config.SyncChats > 0 {
+		client.phone.wanted = true
+		next = "Keep Zalo open on your phone, I ask it for your latest chats now. To open another one, send `open` and a part of its name."
+	}
+	client.start(account)
 	return &bridgev2.LoginStep{
 		Type: bridgev2.LoginStepTypeComplete, StepID: stepComplete,
-		Instructions: text("Logged in as " + name + ". A chat gets its room with its next message. " +
-			"To open one now, send `open` and a part of its name."),
+		Instructions:   text("Logged in as " + name + ". " + next),
 		CompleteParams: &bridgev2.LoginCompleteParams{UserLoginID: login.ID, UserLogin: login},
 	}, nil
 }

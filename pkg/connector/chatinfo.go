@@ -33,16 +33,34 @@ var errUserNotFound = errors.New("Zalo doesn't know this user")
 
 // findUser looks up someone, a friend or not.
 func findUser(ctx context.Context, account Account, id model.ID) (person, error) {
-	answer, err := account.GetUserInfo(ctx, []model.ID{id}, model.AvatarLarge)
+	found, err := findUsers(ctx, account, id)
 	if err != nil {
 		return person{}, err
 	}
-	for key, user := range answer.ChangedProfiles {
-		if strings.TrimSuffix(key, "_0") == string(id) || user.UserID == id {
-			return person{cmp.Or(user.DisplayName, user.ZaloName), user.Avatar}, nil
-		}
+	if p, ok := found[id]; ok {
+		return p, nil
 	}
 	return person{}, errUserNotFound
+}
+
+const usersPerCall = 50
+
+func findUsers(ctx context.Context, account Account, ids ...model.ID) (map[model.ID]person, error) {
+	found := map[model.ID]person{}
+	for some := range slices.Chunk(ids, usersPerCall) {
+		answer, err := account.GetUserInfo(ctx, some, model.AvatarLarge)
+		if err != nil {
+			return found, err
+		}
+		for key, user := range answer.ChangedProfiles {
+			p := person{cmp.Or(user.DisplayName, user.ZaloName), user.Avatar}
+			found[model.ID(strings.TrimSuffix(key, "_0"))] = p
+			if user.UserID != "" {
+				found[user.UserID] = p
+			}
+		}
+	}
+	return found, nil
 }
 
 // GetUserInfo returns the name and the picture of someone.
@@ -112,6 +130,8 @@ func (c *ZaloClient) directChat(other model.ID) *bridgev2.ChatInfo {
 	return &bridgev2.ChatInfo{
 		Type:    &kind,
 		Members: &bridgev2.ChatMemberList{IsFull: true, OtherUserID: networkid.UserID(other), MemberMap: members},
+		// Only the phone has old messages of these, see phone.go.
+		CanBackfill: true,
 	}
 }
 

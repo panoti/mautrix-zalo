@@ -24,9 +24,14 @@ const (
 	own   = model.ID("9990")
 	cloud = model.ID("9995")
 	group = model.ID("9999")
+	// These two are only on the phone at first.
+	old      = model.ID("9993")
+	oldGroup = model.ID("9998")
 )
 
-var people = map[model.ID]string{own: "Chủ", "9991": "An", "9992": "Đường Bình", cloud: "My Documents"}
+var people = map[model.ID]string{own: "Chủ", "9991": "An", "9992": "Đường Bình", old: "Cường", cloud: "My Documents"}
+
+var groups = map[model.ID]string{group: "Nhóm thử", oldGroup: "Nhóm cũ"}
 
 type stored struct {
 	Kind model.ThreadType
@@ -48,6 +53,7 @@ type fake struct {
 	sent     []sent
 	logins   int
 	scanned  chan struct{}
+	agreed   chan bool // what the owner says on the phone
 	live     chan model.Event
 	kick     chan error
 }
@@ -156,6 +162,45 @@ func (f *fake) RequestOldMessages(_ context.Context, kind model.ThreadType, last
 	return nil
 }
 
+// SyncMessages has a chat with one person, a group, and a chat that Zalo doesn't know.
+func (f *fake) SyncMessages(ctx context.Context, options api.SyncMessagesOptions) (answer api.SyncMessagesResponse, err error) {
+	options.OnProgress(api.SyncProgress{DeviceStatus: api.SyncDeviceWaitingConfirm})
+	select {
+	case yes := <-f.agreed:
+		if !yes {
+			return answer, zca.ErrSyncDeclined
+		}
+	case <-ctx.Done():
+		return answer, ctx.Err()
+	}
+	start := time.Now().Add(-48 * time.Hour)
+	chat := func(kind model.ThreadType, id model.ID, list ...model.MessageData) api.SyncedConversation {
+		result := api.SyncedConversation{ThreadID: id, Type: kind}
+		for i, data := range list {
+			data.TS = model.Timestamp(strconv.FormatInt(start.Add(time.Duration(i)*time.Minute).UnixMilli(), 10))
+			if data.MsgType == "" {
+				data.MsgType = "webchat"
+			}
+			result.LastTS = data.TS
+			result.Messages = append(result.Messages, api.SyncedMessage{Message: model.Message{
+				Type: kind, ThreadID: id, IsSelf: data.UIDFrom == own, Data: data,
+			}})
+		}
+		return result
+	}
+	text := func(s string) model.Content { return model.Content{Text: s} }
+	answer.Conversations = []api.SyncedConversation{
+		chat(model.ThreadUser, old,
+			model.MessageData{MsgID: "801", CliMsgID: "77801", UIDFrom: old, Content: text("hôm kia hỏi")},
+			model.MessageData{MsgID: "802", CliMsgID: "77802", UIDFrom: own, Content: text("hôm kia đáp"), Quote: &model.QuotedMessage{GlobalMsgID: "801", OwnerID: old, Msg: "hôm kia hỏi"}},
+			model.MessageData{CliMsgID: "77803", UIDFrom: old, Content: text("không có số")},
+			model.MessageData{MsgID: "804", UIDFrom: old, MsgType: "phone.35", Content: model.Content{Object: json.RawMessage(`{"title":"Hai bạn đã kết bạn"}`)}}),
+		chat(model.ThreadGroup, oldGroup, model.MessageData{MsgID: "805", UIDFrom: "9992", Content: text("nhóm hôm kia")}),
+		chat(model.ThreadUser, "", model.MessageData{MsgID: "806", UIDFrom: "9992", Content: text("không rõ ở đâu")}),
+	}
+	return answer, nil
+}
+
 func (f *fake) SendMessage(_ context.Context, content model.MessageContent, chat model.ID, kind model.ThreadType) (api.SendMessageResponse, error) {
 	if content.Msg == "refuse" {
 		return api.SendMessageResponse{}, &zca.APIError{Code: 114, Message: "made-up refusal"}
@@ -179,10 +224,12 @@ func (f *fake) GetAllGroups(context.Context) (api.GetAllGroupsResponse, error) {
 
 func (f *fake) GetGroupInfo(_ context.Context, ids ...model.ID) (api.GroupInfoResponse, error) {
 	answer := api.GroupInfoResponse{GridInfoMap: map[model.ID]api.GroupInfoEntry{}}
-	if slices.Contains(ids, group) {
-		answer.GridInfoMap[group] = api.GroupInfoEntry{
-			GroupInfo:  model.GroupInfo{GroupID: group, Name: "Nhóm thử", TotalMember: 3},
-			MemVerList: []string{"9990_1", "9991_1", "9992_1"},
+	for _, id := range ids {
+		if name := groups[id]; name != "" {
+			answer.GridInfoMap[id] = api.GroupInfoEntry{
+				GroupInfo:  model.GroupInfo{GroupID: id, Name: name, TotalMember: 3},
+				MemVerList: []string{"9990_1", "9991_1", "9992_1"},
+			}
 		}
 	}
 	return answer, nil
@@ -233,6 +280,7 @@ func (f *fake) serve(address string) {
 		_ = json.NewEncoder(w).Encode(value)
 	}
 	http.HandleFunc("POST /scan", func(http.ResponseWriter, *http.Request) { f.scanned <- struct{}{} })
+	http.HandleFunc("POST /phone", func(_ http.ResponseWriter, r *http.Request) { f.agreed <- r.URL.Query().Get("say") == "yes" })
 	http.HandleFunc("POST /message", func(w http.ResponseWriter, r *http.Request) {
 		var m stored
 		if err := json.NewDecoder(r.Body).Decode(&m); err != nil {
@@ -262,7 +310,7 @@ func (f *fake) serve(address string) {
 }
 
 func main() {
-	f := &fake{path: os.Getenv("FAKE_STATE"), LastID: 1000, scanned: make(chan struct{}, 1)}
+	f := &fake{path: os.Getenv("FAKE_STATE"), LastID: 1000, scanned: make(chan struct{}, 1), agreed: make(chan bool, 1)}
 	if data, err := os.ReadFile(f.path); err == nil {
 		if err := json.Unmarshal(data, f); err != nil {
 			panic(err)

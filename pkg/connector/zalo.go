@@ -23,6 +23,7 @@ type Account interface {
 
 	Listen(ctx context.Context, handler func(model.Event)) error
 	RequestOldMessages(ctx context.Context, threadType model.ThreadType, lastMsgID model.ID) error
+	SyncMessages(ctx context.Context, options api.SyncMessagesOptions) (api.SyncMessagesResponse, error)
 	SendMessage(ctx context.Context, content model.MessageContent, threadID model.ID, threadType model.ThreadType) (api.SendMessageResponse, error)
 
 	GetAllFriends(ctx context.Context, options api.GetAllFriendsOptions) ([]model.User, error)

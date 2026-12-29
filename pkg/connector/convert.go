@@ -31,7 +31,7 @@ func (c *ZaloClient) convertMessage(ctx context.Context, _ *bridgev2.Portal, _ b
 // convert turns a message into Matrix's form. together are the ids of the messages that are posted along with it.
 func (c *ZaloClient) convert(ctx context.Context, m *model.Message, together map[model.ID]bool) *bridgev2.ConvertedMessage {
 	var content *event.MessageEventContent
-	if text, ok := msgconv.ReadText(m.Data); ok {
+	if text, ok := msgconv.ReadText(m.Data); ok && (text.Text != "" || m.Data.MsgType == "webchat") {
 		content = msgconv.ToMatrix(text, c.matrixID)
 	} else {
 		content = describe(m.Data)
@@ -107,6 +107,12 @@ func describe(data model.MessageData) *event.MessageEventContent {
 	}
 	if label == "" {
 		result.MsgType = event.MsgNotice
+		// The phone keeps notices of Zalo as messages of many kinds. They say what they are about.
+		if notice := cmp.Or(strings.TrimSpace(attachment.Title), strings.TrimSpace(attachment.Description)); notice != "" &&
+			strings.HasPrefix(data.MsgType, "phone.") {
+			result.Body = notice
+			return result
+		}
 		result.Body = "Unsupported message (" + data.MsgType + "), see it in Zalo"
 		return result
 	}

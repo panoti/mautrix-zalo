@@ -3,3 +3,6 @@
 session_key: ""
 # How many members of a group are added to a new room. The others appear when they write.
 max_group_members: 100
+# How many of the latest chats to get from the phone after a login, with the messages of the last two weeks.
+# The phone asks its owner first. 0 turns this off. backfill.max_initial_messages limits the messages of each chat.
+sync_chats: 30

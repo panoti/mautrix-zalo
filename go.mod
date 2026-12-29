@@ -3,7 +3,7 @@ module github.com/panoti/mautrix-zalo
 go 1.26.0
 
 require (
-	github.com/panoti/zca-go v0.1.0
+	github.com/panoti/zca-go v0.1.1-0.20261229100737-48855c88395b
 	github.com/rs/zerolog v1.35.1
 	go.mau.fi/util v0.12.0
 	golang.org/x/net v0.65.0
@@ -15,6 +15,7 @@ require (
 	filippo.io/edwards25519 v1.2.0 // indirect
 	github.com/coder/websocket v1.8.17 // indirect
 	github.com/coreos/go-systemd/v22 v22.7.0 // indirect
+	github.com/klauspost/compress v1.21.0 // indirect
 	github.com/lib/pq v1.12.3 // indirect
 	github.com/mattn/go-colorable v0.1.14 // indirect
 	github.com/mattn/go-isatty v0.0.20 // indirect

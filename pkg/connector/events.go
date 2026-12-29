@@ -41,6 +41,13 @@ func (c *ZaloClient) handleEvent(ctx context.Context, account Account, e model.E
 	case *model.Connected:
 		c.login.BridgeState.Send(status.BridgeState{StateEvent: status.StateConnected})
 		c.startCatchUp(ctx, account)
+		c.phone.mu.Lock()
+		wanted := c.phone.wanted
+		c.phone.wanted = false
+		c.phone.mu.Unlock()
+		if wanted {
+			c.startPhoneSync(account)
+		}
 		return
 	case *model.Disconnected:
 		c.login.Log.Info().Int("code", e.Code).Msg("The live connection is down")
@@ -185,7 +192,9 @@ func (c *ZaloClient) lastKnown(ctx context.Context, kind model.ThreadType) (mode
 func (c *ZaloClient) queue(e model.Event) {
 	switch e := e.(type) {
 	case *model.Message:
-		c.queueMessage(e)
+		if !c.waitForPhone(e) {
+			c.queueMessage(e)
+		}
 	case *model.Undo:
 		kind := model.ThreadUser
 		if e.IsGroup {
