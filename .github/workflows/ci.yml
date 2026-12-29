@@ -74,7 +74,7 @@ jobs:
       - name: Start Continuwuity
         run: |
           docker run -d --name matrix --network host \
-            -e CONTINUWUITY_SERVER_NAME=example.com -e CONTINUWUITY_ADDRESS=127.0.0.1 -e CONTINUWUITY_PORT=8008 \
+            -e CONTINUWUITY_SERVER_NAME=bridge.test -e CONTINUWUITY_ADDRESS=127.0.0.1 -e CONTINUWUITY_PORT=8008 \
             -e CONTINUWUITY_DATABASE_PATH=/var/lib/continuwuity -e CONTINUWUITY_ALLOW_FEDERATION=false \
             ghcr.io/continuwuity/continuwuity:v26.11.1 /sbin/conduwuit
           timeout 60 sh -c 'until curl -sf "$MATRIX_URL/_matrix/client/versions" >/dev/null; do sleep 0.5; done'

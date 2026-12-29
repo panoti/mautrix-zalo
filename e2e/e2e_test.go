@@ -27,7 +27,7 @@ import (
 )
 
 const (
-	domain = "example.com"
+	domain = "bridge.test"
 	bot    = id.UserID("@zalobot:" + domain)
 	fakeAt = "127.0.0.1:29342"
 )
@@ -299,12 +299,12 @@ bridge:
   command_prefix: "!zalo"
   personal_filtering_spaces: true
   permissions:
-    "@owner:example.com": admin
+    "@owner:bridge.test": admin
 database:
   type: postgres
 homeserver:
   address: %s
-  domain: example.com
+  domain: bridge.test
 appservice:
   address: http://127.0.0.1:29341
   hostname: 127.0.0.1
@@ -326,7 +326,7 @@ provisioning:
   shared_secret: disable
 double_puppet:
   secrets:
-    example.com: as_token:made-up-puppet-token
+    bridge.test: as_token:made-up-puppet-token
 encryption:
   allow: true
   default: false
@@ -348,9 +348,9 @@ sender_localpart: zalo_appservice_unused
 rate_limited: false
 namespaces:
     users:
-        - regex: ^@zalobot:example\.com$
+        - regex: ^@zalobot:bridge\.test$
           exclusive: true
-        - regex: ^@zalo_.*:example\.com$
+        - regex: ^@zalo_.*:bridge\.test$
           exclusive: true
 de.sorunome.msc2409.push_ephemeral: true
 receive_ephemeral: true
@@ -364,7 +364,7 @@ sender_localpart: doublepuppet_appservice_unused
 rate_limited: false
 namespaces:
     users:
-        - regex: ^@owner:example\.com$
+        - regex: ^@owner:bridge\.test$
           exclusive: false`
 
 func (w *world) registerBridge() {
@@ -486,7 +486,7 @@ func TestBridge(t *testing.T) {
 	// What can't be carried over says so.
 	w.receive(0, "9991", "0", map[string]any{"href": "https://example.com/a.jpg", "title": ""}, map[string]any{"msgType": "chat.photo"})
 	w.message(an, ghost("9991"), "Photo: https://example.com/a.jpg")
-	w.send(an, &event.MessageEventContent{MsgType: event.MsgImage, Body: "a.jpg", URL: "mxc://example.com/a"})
+	w.send(an, &event.MessageEventContent{MsgType: event.MsgImage, Body: "a.jpg", URL: "mxc://bridge.test/a"})
 	w.message(an, bot, "not bridged")
 	w.say(an, "refuse")
 	w.eventually("the refusal", func() bool { return len(w.find(an, bot, "made-up refusal")) == 1 })
