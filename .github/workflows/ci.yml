@@ -78,8 +78,12 @@ jobs:
             -e CONTINUWUITY_DATABASE_PATH=/var/lib/continuwuity -e CONTINUWUITY_ALLOW_FEDERATION=false \
             ghcr.io/continuwuity/continuwuity:v26.11.1 /sbin/conduwuit
           timeout 60 sh -c 'until curl -sf "$MATRIX_URL/_matrix/client/versions" >/dev/null; do sleep 0.5; done'
-          # The server makes a token for its first account and prints it.
-          token=$(docker logs matrix 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | sed -n 's/.*using the registration token \([A-Za-z0-9]*\).*/\1/p')
+          # The server makes a token for its first account and prints it, a moment after it starts to listen.
+          for _ in $(seq 60); do
+            token=$(docker logs matrix 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | sed -n 's/.*using the registration token \([A-Za-z0-9]*\).*/\1/p')
+            test -z "$token" || break
+            sleep 0.5
+          done
           test -n "$token"
           echo "MATRIX_REGISTRATION_TOKEN=$token" >> "$GITHUB_ENV"
       - name: The whole bridge with a pretend Zalo
