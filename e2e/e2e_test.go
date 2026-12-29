@@ -268,12 +268,14 @@ func (w *world) startBridge() {
 	}
 	w.exited = make(chan error, 1)
 	go func(bridge *exec.Cmd, exited chan<- error) { exited <- bridge.Wait() }(w.bridge, w.exited)
-	w.eventually("the bridge to answer", func() bool {
-		response, err := http.Get("http://" + fakeAt + "/state")
-		if err == nil {
-			response.Body.Close()
+	w.eventually("the bridge to be ready", func() bool {
+		// Not earlier: the server waits long before it tries again to reach a bridge that isn't there.
+		response, err := http.Get("http://127.0.0.1:29341/_matrix/mau/ready")
+		if err != nil {
+			return false
 		}
-		return err == nil
+		response.Body.Close()
+		return response.StatusCode == http.StatusOK
 	})
 }
 
