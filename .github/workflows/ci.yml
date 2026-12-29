@@ -91,6 +91,8 @@ jobs:
       - name: Logs
         if: failure()
         run: |
+          # Reports of the race detector, which ends the bridge with status 66.
+          sed -n '/^WARNING: DATA RACE/,/^=====/p' bridge.log | head -200
           docker logs matrix 2>&1 | tail -60
           grep -v '"level":"trace"' bridge.log | tail -150 | cut -c1-900
 
