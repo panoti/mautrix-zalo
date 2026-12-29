@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/panoti/mautrix-zalo/pkg/msgconv"
@@ -111,6 +112,9 @@ func (c *ZaloClient) quote(ctx context.Context, portal *bridgev2.Portal, target 
 	meta, ok := target.Metadata.(*MessageMetadata)
 	if !ok || meta.CliMsgID == "" {
 		return nil, errors.New("the details of that message from Zalo are missing")
+	}
+	if strings.HasPrefix(string(target.ID), phonePrefix) {
+		return nil, errors.New("Zalo's number of that message is not known")
 	}
 	quote := &model.Quote{
 		MsgType: meta.MsgType, UIDFrom: model.ID(target.SenderID), MsgID: model.ID(target.ID),

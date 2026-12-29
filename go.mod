@@ -3,7 +3,7 @@ module github.com/panoti/mautrix-zalo
 go 1.26.0
 
 require (
-	github.com/panoti/zca-go v0.1.1-0.20261229103820-bfb94656812e
+	github.com/panoti/zca-go v0.1.1-0.20261229104803-c8a98fefc268
 	github.com/rs/zerolog v1.35.1
 	go.mau.fi/util v0.12.0
 	golang.org/x/net v0.65.0

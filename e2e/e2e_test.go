@@ -435,7 +435,7 @@ func TestBridge(t *testing.T) {
 	for _, e := range w.find(cuong, "", "") {
 		texts = append(texts, e.Content.AsMessage().Body)
 	}
-	if got := strings.Join(texts, "|"); got != "hôm kia hỏi|hôm kia đáp|Hai bạn đã kết bạn|tin mới" {
+	if got := strings.Join(texts, "|"); got != "hôm kia hỏi|hôm kia đáp|không có số|Hai bạn đã kết bạn|tin mới" {
 		t.Errorf("the chat from the phone has %q", got)
 	}
 	answered := w.message(cuong, me, "hôm kia đáp")
@@ -456,6 +456,26 @@ func TestBridge(t *testing.T) {
 	w.say(admin, "sync")
 	w.zalo("POST", "/phone?say=no", nil, nil)
 	w.message(admin, bot, "declined on your phone")
+
+	// Zalo sends one of them later, now with its number.
+	w.receive(0, "9993", "0", "không có số", map[string]any{"cliMsgId": "77803"})
+	w.receive(0, "9993", "0", "trả lời cái không số", map[string]any{"quote": map[string]any{"globalMsgId": "803", "cliMsgId": "77803", "ownerId": "9993", "msg": "không có số"}})
+	if got := w.message(cuong, ghost("9993"), "trả lời cái không số").Content.AsMessage().RelatesTo.GetReplyTo(); got != w.message(cuong, ghost("9993"), "không có số").ID {
+		t.Errorf("the reply to a message without a number points to %q", got)
+	}
+	w.once(cuong, "không có số")
+
+	// Start over: all rooms go, and come back from the phone.
+	w.say(admin, "delete-all-portals")
+	w.eventually("the rooms to go", func() bool {
+		rooms, err := w.client.JoinedRooms(ctx)
+		return err == nil && !slices.Contains(rooms.JoinedRooms, cuong)
+	})
+	w.say(admin, "sync")
+	w.zalo("POST", "/phone?say=yes", nil, nil)
+	w.eventually("the chats to come back", func() bool {
+		return len(w.find("", ghost("9993"), "hôm kia hỏi")) == 2 && len(w.find("", "", "nhóm hôm kia")) == 2
+	})
 
 	// A chat with one person: a room appears, and a text goes both ways.
 	first := w.receive(0, "9991", "0", "chào anh", nil)

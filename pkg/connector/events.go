@@ -1,7 +1,9 @@
 package connector
 
 import (
+	"cmp"
 	"context"
+	"strings"
 	"sync"
 	"time"
 
@@ -173,11 +175,11 @@ func (c *ZaloClient) lastKnown(ctx context.Context, kind model.ThreadType) (mode
 	var id model.ID
 	rows, err := db.Query(ctx, `
 		SELECT id FROM message
-		WHERE bridge_id=$1 AND room_receiver=$2 AND room_id LIKE $3 AND timestamp <= (
+		WHERE bridge_id=$1 AND room_receiver=$2 AND room_id LIKE $3 AND id NOT LIKE $5 AND timestamp <= (
 			SELECT MAX(timestamp) FROM message WHERE bridge_id=$1 AND room_receiver=$2 AND room_id LIKE $3
 		) - $4
 		ORDER BY timestamp DESC LIMIT 1`,
-		c.connector.Bridge.ID, c.login.ID, string(portalID(kind, ""))+"%", overlap.Nanoseconds())
+		c.connector.Bridge.ID, c.login.ID, string(portalID(kind, ""))+"%", overlap.Nanoseconds(), phonePrefix+"%")
 	if err != nil {
 		return "", err
 	}
@@ -208,7 +210,7 @@ func (c *ZaloClient) queue(e model.Event) {
 		}
 		c.send(&simplevent.MessageRemove{
 			EventMeta:     c.existing(bridgev2.RemoteEventMessageRemove, kind, e.ThreadID, e.Data.UIDFrom, e.Data.TS.Time()),
-			TargetMessage: networkid.MessageID(e.Target.GlobalMsgID),
+			TargetMessage: cmp.Or(c.knownMessage(c.connector.Bridge.BackgroundCtx, e.Target.GlobalMsgID, e.Target.CliMsgID), networkid.MessageID(e.Target.GlobalMsgID)),
 		})
 	case *model.Typing:
 		c.send(&simplevent.Typing{
@@ -250,6 +252,9 @@ func (c *ZaloClient) existing(kind bridgev2.RemoteEventType, thread model.Thread
 func (c *ZaloClient) queueMessage(m *model.Message) {
 	if m.Data.MsgID == "" || m.ThreadID == "" || c.wasRecalled(m.Data.MsgID) {
 		return
+	}
+	if strings.HasPrefix(string(c.knownMessage(c.connector.Bridge.BackgroundCtx, "", m.Data.CliMsgID)), phonePrefix) {
+		return // it came from the phone, without Zalo's number
 	}
 	c.send(&simplevent.Message[*model.Message]{
 		EventMeta: simplevent.EventMeta{

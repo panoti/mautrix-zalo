@@ -3,7 +3,10 @@ package connector
 import (
 	"cmp"
 	"context"
+	"encoding/json"
+	"fmt"
 	"html"
+	"slices"
 	"strings"
 
 	"github.com/panoti/mautrix-zalo/pkg/msgconv"
@@ -29,7 +32,7 @@ func (c *ZaloClient) convertMessage(ctx context.Context, _ *bridgev2.Portal, _ b
 }
 
 // convert turns a message into Matrix's form. together are the ids of the messages that are posted along with it.
-func (c *ZaloClient) convert(ctx context.Context, m *model.Message, together map[model.ID]bool) *bridgev2.ConvertedMessage {
+func (c *ZaloClient) convert(ctx context.Context, m *model.Message, together map[networkid.MessageID]bool) *bridgev2.ConvertedMessage {
 	var content *event.MessageEventContent
 	if text, ok := msgconv.ReadText(m.Data); ok && (text.Text != "" || m.Data.MsgType == "webchat") {
 		content = msgconv.ToMatrix(text, c.matrixID)
@@ -40,16 +43,18 @@ func (c *ZaloClient) convert(ctx context.Context, m *model.Message, together map
 		Type: event.EventMessage, Content: content, DBMetadata: messageMetadata(m),
 	}}}
 	quote := m.Data.Quote
-	if quote == nil || quote.GlobalMsgID == "" || quote.GlobalMsgID == "0" {
+	if quote == nil || messageID(quote.GlobalMsgID, quote.CliMsgID) == "" {
 		return converted
 	}
-	target := networkid.MessageID(quote.GlobalMsgID)
-	known := together[quote.GlobalMsgID]
-	if !known {
-		found, err := c.connector.Bridge.DB.Message.GetFirstPartByID(ctx, c.login.ID, target)
-		known = err == nil && found != nil
+	var target networkid.MessageID
+	if id := messageID(quote.GlobalMsgID, ""); together[id] {
+		target = id
+	} else if id := messageID("", quote.CliMsgID); together[id] {
+		target = id
+	} else {
+		target = c.knownMessage(ctx, quote.GlobalMsgID, quote.CliMsgID)
 	}
-	if known {
+	if target != "" {
 		converted.ReplyTo = &networkid.MessageOptionalPartID{MessageID: target}
 	} else {
 		msgconv.AddQuote(content, cmp.Or(quote.FromD, string(quote.OwnerID)), cmp.Or(quote.Msg, "📎"))
@@ -89,6 +94,9 @@ func describe(data model.MessageData) *event.MessageEventContent {
 	switch {
 	case data.MsgType == "chat.recommended" && attachment.Action == "recommened.user":
 		label = "👤 Contact"
+	case data.MsgType == "chat.recommended" && slices.Contains(callActions, attachment.Action):
+		result.MsgType, result.Body = event.MsgNotice, describeCall(attachment)
+		return result
 	case data.MsgType == "chat.link", data.MsgType == "chat.recommended":
 		// A link that someone typed: the title is their text, often with the link in it.
 		result.Body = strings.TrimSpace(attachment.Title)
@@ -108,8 +116,7 @@ func describe(data model.MessageData) *event.MessageEventContent {
 	if label == "" {
 		result.MsgType = event.MsgNotice
 		// The phone keeps notices of Zalo as messages of many kinds. They say what they are about.
-		if notice := cmp.Or(strings.TrimSpace(attachment.Title), strings.TrimSpace(attachment.Description)); notice != "" &&
-			strings.HasPrefix(data.MsgType, "phone.") {
+		if notice := noticeText(data, attachment); notice != "" && strings.HasPrefix(data.MsgType, "phone.") {
 			result.Body = notice
 			return result
 		}
@@ -129,4 +136,51 @@ func describe(data model.MessageData) *event.MessageEventContent {
 	}
 	result.Format, result.FormattedBody = event.FormatHTML, formatted
 	return result
+}
+
+var callActions = []string{"recommened.calltime", "recommened.misscall", "recommened.calling", "recommened.receivecall"}
+
+func describeCall(attachment model.AttachmentContent) string {
+	var call struct {
+		Duration model.Int `json:"duration"`
+		CallType model.Int `json:"calltype"`
+	}
+	_ = json.Unmarshal([]byte(attachment.Params), &call)
+	kind := "voice call"
+	if call.CallType == 1 {
+		kind = "video call"
+	}
+	if attachment.Action == "recommened.misscall" {
+		return "📞 Missed " + kind
+	}
+	text := "📞 " + strings.ToUpper(kind[:1]) + kind[1:]
+	if call.Duration > 0 {
+		text += fmt.Sprintf(" (%d:%02d)", call.Duration/60, call.Duration%60)
+	}
+	return text
+}
+
+// noticeText is what a card or a notice says, with its link.
+func noticeText(data model.MessageData, attachment model.AttachmentContent) string {
+	var card struct {
+		CustomMsg struct {
+			Msg struct{ VI, EN string } `json:"msg"`
+		} `json:"customMsg"`
+	}
+	_ = json.Unmarshal([]byte(attachment.Params), &card)
+	var lines []string
+	for _, line := range []string{attachment.Title, attachment.Description, data.Content.Text} {
+		if line = strings.TrimSpace(line); line != "" && !strings.HasPrefix(line, "{") && !slices.Contains(lines, line) {
+			lines = append(lines, line)
+		}
+	}
+	if len(lines) == 0 {
+		if line := strings.TrimSpace(cmp.Or(card.CustomMsg.Msg.VI, card.CustomMsg.Msg.EN)); line != "" {
+			lines = append(lines, line)
+		}
+	}
+	if strings.HasPrefix(attachment.Href, "https://") {
+		lines = append(lines, attachment.Href)
+	}
+	return strings.Join(lines, "\n")
 }

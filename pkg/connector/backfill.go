@@ -1,6 +1,7 @@
 package connector
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -79,27 +80,22 @@ func (c *ZaloClient) groupHistory(ctx context.Context, chat model.ID, count int)
 // backfill puts messages in order and turns the latest of them into Matrix's form.
 func (c *ZaloClient) backfill(ctx context.Context, messages []*model.Message, count int) *bridgev2.FetchMessagesResponse {
 	messages = slices.DeleteFunc(messages, func(m *model.Message) bool { return c.wasRecalled(m.Data.MsgID) })
-	slices.SortFunc(messages, func(a, b *model.Message) int {
-		switch {
-		case a.Data.MsgID == b.Data.MsgID:
-			return 0
-		case newer(a.Data.MsgID, b.Data.MsgID):
-			return 1
-		}
-		return -1
+	id := func(m *model.Message) networkid.MessageID { return messageID(m.Data.MsgID, m.Data.CliMsgID) }
+	slices.SortStableFunc(messages, func(a, b *model.Message) int {
+		return cmp.Or(a.Data.TS.Time().Compare(b.Data.TS.Time()), len(id(a))-len(id(b)), cmp.Compare(id(a), id(b)))
 	})
-	messages = slices.CompactFunc(messages, func(a, b *model.Message) bool { return a.Data.MsgID == b.Data.MsgID })
+	messages = slices.CompactFunc(messages, func(a, b *model.Message) bool { return id(a) == id(b) })
 	messages = messages[max(0, len(messages)-count):]
-	together := map[model.ID]bool{}
+	together := map[networkid.MessageID]bool{}
 	for _, m := range messages {
-		together[m.Data.MsgID] = true
+		together[id(m)] = true
 	}
 	result := &bridgev2.FetchMessagesResponse{Forward: true, MarkRead: true}
 	for _, m := range messages {
 		result.Messages = append(result.Messages, &bridgev2.BackfillMessage{
 			ConvertedMessage: c.convert(ctx, m, together),
 			Sender:           c.sender(m.Data.UIDFrom),
-			ID:               networkid.MessageID(m.Data.MsgID),
+			ID:               id(m),
 			Timestamp:        m.Data.TS.Time(),
 		})
 	}

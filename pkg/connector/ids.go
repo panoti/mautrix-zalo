@@ -1,6 +1,7 @@
 package connector
 
 import (
+	"context"
 	"strings"
 
 	"github.com/panoti/zca-go/model"
@@ -51,6 +52,32 @@ func (c *ZaloClient) sender(id model.ID) bridgev2.EventSender {
 		sender.IsFromMe, sender.SenderLogin = true, c.login.ID
 	}
 	return sender
+}
+
+// phonePrefix marks messages for which the phone knew only the number of the app that sent them, not the one of Zalo.
+const phonePrefix = "c"
+
+func messageID(msgID, cliMsgID model.ID) networkid.MessageID {
+	switch {
+	case isNumber(string(msgID)) && msgID != "0":
+		return networkid.MessageID(msgID)
+	case isNumber(string(cliMsgID)) && cliMsgID != "0":
+		return networkid.MessageID(phonePrefix + cliMsgID)
+	}
+	return ""
+}
+
+// knownMessage returns under which id a message is in the database, or nothing.
+func (c *ZaloClient) knownMessage(ctx context.Context, msgID, cliMsgID model.ID) networkid.MessageID {
+	for _, id := range []networkid.MessageID{messageID(msgID, ""), messageID("", cliMsgID)} {
+		if id == "" {
+			continue
+		}
+		if found, err := c.connector.Bridge.DB.Message.GetFirstPartByID(ctx, c.login.ID, id); err == nil && found != nil {
+			return id
+		}
+	}
+	return ""
 }
 
 // newer says whether message a was sent after b. The ids are numbers that only grow.

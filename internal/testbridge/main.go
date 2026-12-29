@@ -192,7 +192,7 @@ func (f *fake) SyncMessages(ctx context.Context, options api.SyncMessagesOptions
 	answer.Conversations = []api.SyncedConversation{
 		chat(model.ThreadUser, old,
 			model.MessageData{MsgID: "801", CliMsgID: "77801", UIDFrom: old, Content: text("hôm kia hỏi")},
-			model.MessageData{MsgID: "802", CliMsgID: "77802", UIDFrom: own, Content: text("hôm kia đáp"), Quote: &model.QuotedMessage{GlobalMsgID: "801", OwnerID: old, Msg: "hôm kia hỏi"}},
+			model.MessageData{MsgID: "802", CliMsgID: "77802", UIDFrom: own, Content: text("hôm kia đáp"), Quote: &model.QuotedMessage{GlobalMsgID: "801", CliMsgID: "77801", OwnerID: old, Msg: "hôm kia hỏi"}},
 			model.MessageData{CliMsgID: "77803", UIDFrom: old, Content: text("không có số")},
 			model.MessageData{MsgID: "804", UIDFrom: old, MsgType: "phone.35", Content: model.Content{Object: json.RawMessage(`{"title":"Hai bạn đã kết bạn"}`)}}),
 		chat(model.ThreadGroup, oldGroup, model.MessageData{MsgID: "805", UIDFrom: "9992", Content: text("nhóm hôm kia")}),

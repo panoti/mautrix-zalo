@@ -255,10 +255,9 @@ func (c *ZaloClient) openSynced(ctx context.Context, account Account, chats []ap
 	return opened, kept, nil
 }
 
-// usable says whether a message can get a place here. One that only the phone knows has no id, one of a person that Zalo
-// doesn't know has no sender.
+// usable says whether a message can get a place here. One of a person that Zalo doesn't know has no sender.
 func usable(m api.SyncedMessage) bool {
-	return isNumber(string(m.Data.MsgID)) && m.Data.MsgID != "0" && isNumber(string(m.Data.UIDFrom))
+	return !m.Recalled && messageID(m.Data.MsgID, m.Data.CliMsgID) != "" && isNumber(string(m.Data.UIDFrom))
 }
 
 // shapes counts the kinds of messages, for the log. It has names of fields, never what is in them.
@@ -280,6 +279,9 @@ func shapes(chats []api.SyncedConversation) map[string]int {
 			}
 			if m.Data.MsgID == "" || m.Data.MsgID == "0" {
 				shape += " no-id"
+				if m.IsSelf {
+					shape += " self"
+				}
 			}
 			if m.Data.UIDFrom == "" {
 				shape += " no-sender"

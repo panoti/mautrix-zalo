@@ -72,6 +72,10 @@ func TestDescribe(t *testing.T) {
 		{"chat.recommended", `{"action":"recommened.user","title":"An"}`, "m.text", "👤 Contact\nAn"},
 		{"chat.ecard", `{"title":"","description":"Hai bạn đã kết bạn"}`, "m.notice", "Hai bạn đã kết bạn"},
 		{"phone.35", `{"title":"Đổi hình nền"}`, "m.notice", "Đổi hình nền"},
+		{"phone.15", `{"title":"Cảnh báo","description":"Đăng nhập mới","href":"https://example.com/x"}`, "m.notice", "Cảnh báo\nĐăng nhập mới\nhttps://example.com/x"},
+		{"phone.24", `{"params":"{\"customMsg\":{\"msg\":{\"vi\":\"Thẻ ngân hàng\"}}}"}`, "m.notice", "Thẻ ngân hàng"},
+		{"chat.recommended", `{"action":"recommened.calltime","params":"{\"duration\":65,\"calltype\":0}"}`, "m.notice", "📞 Voice call (1:05)"},
+		{"chat.recommended", `{"action":"recommened.misscall","params":"{\"calltype\":1}"}`, "m.notice", "📞 Missed video call"},
 		{"phone.99", `{}`, "m.notice", "Unsupported message (phone.99), see it in Zalo"},
 		{"chat.new", `{}`, "m.notice", "Unsupported message (chat.new), see it in Zalo"},
 	} {
@@ -127,7 +131,9 @@ func TestShapes(t *testing.T) {
 	if got := shapes([]api.SyncedConversation{{Messages: list}}); !reflect.DeepEqual(got, want) {
 		t.Errorf("got %v", got)
 	}
-	if got := syncedMessages(list); len(got) != 3 || got[2].Data.MsgID != "4" {
+	list = append(list, message("", "9991", "webchat", model.Content{Text: "x"}), api.SyncedMessage{Recalled: true, Message: list[0].Message})
+	list[5].Data.CliMsgID = "77"
+	if got := syncedMessages(list); len(got) != 4 || got[2].Data.MsgID != "4" || messageID("", got[3].Data.CliMsgID) != "c77" {
 		t.Errorf("usable: %v", got)
 	}
 }
