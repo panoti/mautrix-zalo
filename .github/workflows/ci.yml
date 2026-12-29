@@ -34,7 +34,20 @@ jobs:
       - run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 -tags goolm,e2e ./...
       - run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 -tags goolm ./...
 
-  test:
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+          check-latest: true
+      - run: go test -race -count=3 ./pkg/...
+
+  e2e:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     services:
@@ -46,7 +59,6 @@ jobs:
         options: --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 20
     env:
       MATRIX_URL: http://127.0.0.1:8008
-      MATRIX_REGISTRATION_TOKEN: made-up-token
       DATABASE_URL: postgres://postgres:made-up@127.0.0.1/postgres?sslmode=disable
       BRIDGE_LOG: ${{ github.workspace }}/bridge.log
       BRIDGE: ${{ github.workspace }}/testbridge
@@ -58,16 +70,18 @@ jobs:
         with:
           go-version: stable
           check-latest: true
-      - run: go test -race -count=3 ./pkg/...
       - run: go build -race -o testbridge ./internal/testbridge
       - name: Start Continuwuity
         run: |
           docker run -d --name matrix --network host \
             -e CONTINUWUITY_SERVER_NAME=example.com -e CONTINUWUITY_ADDRESS=127.0.0.1 -e CONTINUWUITY_PORT=8008 \
             -e CONTINUWUITY_DATABASE_PATH=/var/lib/continuwuity -e CONTINUWUITY_ALLOW_FEDERATION=false \
-            -e CONTINUWUITY_ALLOW_REGISTRATION=true -e CONTINUWUITY_REGISTRATION_TOKEN="$MATRIX_REGISTRATION_TOKEN" \
             ghcr.io/continuwuity/continuwuity:v26.11.1 /sbin/conduwuit
           timeout 60 sh -c 'until curl -sf "$MATRIX_URL/_matrix/client/versions" >/dev/null; do sleep 0.5; done'
+          # The server makes a token for its first account and prints it.
+          token=$(docker logs matrix 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | sed -n 's/.*using the registration token \([A-Za-z0-9]*\).*/\1/p')
+          test -n "$token"
+          echo "MATRIX_REGISTRATION_TOKEN=$token" >> "$GITHUB_ENV"
       - name: The whole bridge with a pretend Zalo
         run: go test -tags goolm,e2e -v -count=1 -timeout 10m ./e2e
       - name: Logs
@@ -77,7 +91,7 @@ jobs:
           grep -v '"level":"trace"' bridge.log | tail -150 | cut -c1-900
 
   image:
-    needs: [lint, test]
+    needs: [lint, unit, e2e]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:

@@ -110,7 +110,7 @@ func (c *ZaloClient) toZalo(ctx context.Context, content *event.MessageEventCont
 func (c *ZaloClient) quote(ctx context.Context, portal *bridgev2.Portal, target *database.Message) (*model.Quote, error) {
 	meta, ok := target.Metadata.(*MessageMetadata)
 	if !ok || meta.CliMsgID == "" {
-		return nil, errors.New("Zalo's details of that message are missing")
+		return nil, errors.New("the details of that message from Zalo are missing")
 	}
 	quote := &model.Quote{
 		MsgType: meta.MsgType, UIDFrom: model.ID(target.SenderID), MsgID: model.ID(target.ID),
