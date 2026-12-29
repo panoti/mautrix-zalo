@@ -103,13 +103,13 @@ func (f *fake) Login(_ context.Context, credentials zca.Credentials) (connector.
 }
 
 func (f *fake) LoginQR(ctx context.Context, onEvent func(zca.QREvent)) (connector.Account, error) {
-	onEvent(zca.QREvent{Type: zca.QRCodeGenerated, Token: "token+one"})
+	onEvent(zca.QREvent{Type: zca.QRCodeGenerated, Token: "zaloqr:v2_one+"})
 	select {
 	case <-f.scanned:
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
-	onEvent(zca.QREvent{Type: zca.QRCodeGenerated, Token: "token+two"})
+	onEvent(zca.QREvent{Type: zca.QRCodeGenerated, Token: "zaloqr:v2_two+"})
 	onEvent(zca.QREvent{Type: zca.QRCodeScanned, DisplayName: people[own]})
 	return f, nil
 }

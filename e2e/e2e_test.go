@@ -409,9 +409,9 @@ func TestBridge(t *testing.T) {
 	admin := created.RoomID
 	w.message(admin, bot, "")
 	w.say(admin, "login qr")
-	w.message(admin, bot, "http://zaloapp.com/qr/l?tk=token%2Bone")
+	w.message(admin, bot, "http://zaloapp.com/qr/l?tk=zaloqr:v2_one+")
 	w.zalo("POST", "/scan", nil, nil)
-	w.message(admin, bot, "token%2Btwo")
+	w.message(admin, bot, "zaloqr:v2_two+")
 	w.message(admin, bot, "Confirm the login on your phone")
 	w.message(admin, bot, "Logged in as Chủ")
 	w.eventually("the connection", func() bool { return w.state().Connected })

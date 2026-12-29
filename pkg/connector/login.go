@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/url"
 	"time"
 
 	zca "github.com/panoti/zca-go"
@@ -106,8 +105,8 @@ func (q *qrLogin) Wait(ctx context.Context) (*bridgev2.LoginStep, error) {
 				"Zalo Web must be closed."),
 			DisplayAndWaitParams: &bridgev2.LoginDisplayAndWaitParams{
 				Type: bridgev2.LoginDisplayTypeQR,
-				// What the picture that Zalo sends says.
-				Data: "http://zaloapp.com/qr/l?tk=" + url.QueryEscape(e.Token),
+				// Exactly what Zalo's own picture says. The app refuses a token that is escaped, as in "zaloqr%3Av2_".
+				Data: "http://zaloapp.com/qr/l?tk=" + e.Token,
 			},
 		}, nil
 	case result := <-q.result:

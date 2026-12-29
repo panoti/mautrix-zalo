@@ -26,7 +26,7 @@ Built on [zca-go](https://github.com/panoti/zca-go), the unofficial Zalo Web API
 You need a Matrix homeserver you can register an appservice on. A PostgreSQL database is recommended.
 
 ```sh
-docker run --rm --entrypoint mautrix-zalo ghcr.io/panoti/mautrix-zalo:v0.1.0 -e -c /dev/stdout > config.yaml
+docker run --rm --entrypoint mautrix-zalo ghcr.io/panoti/mautrix-zalo:v0.1.1 -e -c /dev/stdout > config.yaml
 ```
 
 Edit `config.yaml`, set `network.session_key` to the output of `openssl rand -hex 32`, then create the registration
