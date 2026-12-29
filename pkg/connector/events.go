@@ -191,6 +191,9 @@ func (c *ZaloClient) queue(e model.Event) {
 		if e.IsGroup {
 			kind = model.ThreadGroup
 		}
+		if !c.wasRecalled(e.Target.GlobalMsgID) {
+			c.changeMetadata(func(meta *UserLoginMetadata) { meta.addRecalled(e.Target.GlobalMsgID) })
+		}
 		c.send(&simplevent.MessageRemove{
 			EventMeta:     c.existing(bridgev2.RemoteEventMessageRemove, kind, e.ThreadID, e.Data.UIDFrom, e.Data.TS.Time()),
 			TargetMessage: networkid.MessageID(e.Target.GlobalMsgID),
@@ -233,7 +236,7 @@ func (c *ZaloClient) existing(kind bridgev2.RemoteEventType, thread model.Thread
 }
 
 func (c *ZaloClient) queueMessage(m *model.Message) {
-	if m.Data.MsgID == "" || m.ThreadID == "" {
+	if m.Data.MsgID == "" || m.ThreadID == "" || c.wasRecalled(m.Data.MsgID) {
 		return
 	}
 	c.send(&simplevent.Message[*model.Message]{

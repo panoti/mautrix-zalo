@@ -3,6 +3,7 @@ package connector
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync"
 	"time"
 
@@ -222,6 +223,12 @@ func (c *ZaloClient) saveSession(account Account) {
 
 func (c *ZaloClient) setPaused(paused bool) {
 	c.changeMetadata(func(meta *UserLoginMetadata) { meta.Paused = paused })
+}
+
+func (c *ZaloClient) wasRecalled(id model.ID) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.Contains(c.metadata().Recalled, id)
 }
 
 func (c *ZaloClient) changeMetadata(change func(*UserLoginMetadata)) {

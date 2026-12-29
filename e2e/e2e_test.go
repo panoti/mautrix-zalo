@@ -531,7 +531,7 @@ func TestBridge(t *testing.T) {
 	for _, text := range []string{"chào anh", "chào An", "xem đậm", "từ điện thoại"} {
 		w.once("", text)
 	}
-	if n := len(w.find(an, "", "gửi nhầm")); n > 1 {
+	if n := len(w.find(an, "", "gửi nhầm")); n != 1 {
 		t.Error("a recalled message came back")
 	}
 

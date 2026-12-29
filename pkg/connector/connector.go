@@ -9,8 +9,10 @@ import (
 	"errors"
 	"log/slog"
 	"os"
+	"slices"
 
 	zca "github.com/panoti/zca-go"
+	"github.com/panoti/zca-go/model"
 	"go.mau.fi/util/configupgrade"
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/commands"
@@ -87,6 +89,18 @@ type UserLoginMetadata struct {
 	Session []byte `json:"session,omitempty"`
 	// Paused means Zalo Web took over. The bridge stays away until its user says otherwise.
 	Paused bool `json:"paused,omitempty"`
+	// Recalled are the last messages that were taken back. Zalo still sends them when asked for missed messages, and
+	// the framework forgets what was removed.
+	Recalled []model.ID `json:"recalled,omitempty"`
+}
+
+const maxRecalled = 500
+
+func (m *UserLoginMetadata) addRecalled(id model.ID) {
+	if !slices.Contains(m.Recalled, id) {
+		m.Recalled = append(m.Recalled, id)
+		m.Recalled = slices.Clone(m.Recalled[max(0, len(m.Recalled)-maxRecalled):])
+	}
 }
 
 // MessageMetadata is what Zalo wants to know when a message is replied to.

@@ -3,6 +3,7 @@ package connector
 import (
 	"encoding/json"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -92,6 +93,17 @@ func TestMetadata(t *testing.T) {
 	}
 	if len(messageMetadata(photo).Content) == 0 {
 		t.Error("a photo can't be replied to without its content")
+	}
+}
+
+func TestRecalled(t *testing.T) {
+	var meta UserLoginMetadata
+	for i := range maxRecalled + 10 {
+		meta.addRecalled(model.ID(strconv.Itoa(i)))
+		meta.addRecalled(model.ID(strconv.Itoa(i)))
+	}
+	if n := len(meta.Recalled); n != maxRecalled || meta.Recalled[0] != "10" || meta.Recalled[n-1] != "509" {
+		t.Errorf("%d recalled messages are kept: %v", n, meta.Recalled)
 	}
 }
 
