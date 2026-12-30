@@ -73,31 +73,25 @@ func TestReadUntil(t *testing.T) {
 	}
 	for _, test := range []struct {
 		messages, seen, seenApp string
-		all                     bool
-		until                   int
+		read                    int
 	}{
-		{"11 12 13", "13", "", true, 3},
-		{"11 12 13", "12", "", false, 2},
-		{"9 10 11", "9", "", false, 1},   // as numbers, not as text
-		{"11 13 14", "12", "", false, 1}, // taken back since then
-		{"11 12 13", "5", "", false, 0},
-		{"11 o12 13", "11", "", false, 2},
-		{"11 12 oc7", "11", "", true, 3},
-		{"11 c8 12", "11", "", false, 1},
-		{"11 c8 12", "10", "8", false, 2},
-		{"", "5", "", true, 0},
+		{"11 12 13", "13", "", 3},
+		{"11 12 13", "12", "", 2},
+		{"9 10 11", "9", "", 1},   // as numbers, not as text
+		{"11 13 14", "12", "", 1}, // taken back since then
+		{"11 12 13", "5", "", 0},
+		{"11 o12 13", "11", "", 2},
+		{"11 12 oc7", "11", "", 3},
+		{"11 c8 12", "11", "", 1},
+		{"11 c8 12", "10", "8", 2},
+		{"", "5", "", 0},
 	} {
 		seen := &model.LastSeen{MsgID: model.ID(test.seen), CliMsgID: model.ID(test.seenApp)}
-		all, until := readUntil(list(test.messages), seen)
-		want := time.Time{}
-		if test.until > 0 {
-			want = time.UnixMilli(int64(test.until) * 1000)
-		}
-		if all != test.all || !until.Equal(want) {
-			t.Errorf("%q read up to %s: %v %v", test.messages, test.seen, all, until)
+		if read := countRead(list(test.messages), seen); read != test.read {
+			t.Errorf("%q read up to %s: %d", test.messages, test.seen, read)
 		}
 	}
-	if all, _ := readUntil(list("11 12"), nil); !all {
+	if countRead(list("11 12"), nil) != 2 {
 		t.Error("unread without knowing it")
 	}
 }

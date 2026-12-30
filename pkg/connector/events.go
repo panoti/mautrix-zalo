@@ -300,10 +300,14 @@ func (c *ZaloClient) queueMessage(m *model.Message) {
 	if strings.HasPrefix(string(c.knownMessage(c.connector.Bridge.BackgroundCtx, "", m.Data.CliMsgID)), phonePrefix) {
 		return // it came from the phone, without Zalo's number
 	}
+	c.sendMessage(c.portalKey(m.Type, m.ThreadID), networkid.MessageID(m.Data.MsgID), m)
+}
+
+func (c *ZaloClient) sendMessage(chat networkid.PortalKey, id networkid.MessageID, m *model.Message) {
 	c.send(&simplevent.Message[*model.Message]{
 		EventMeta: simplevent.EventMeta{
 			Type:         bridgev2.RemoteEventMessageUpsert,
-			PortalKey:    c.portalKey(m.Type, m.ThreadID),
+			PortalKey:    chat,
 			Sender:       c.sender(m.Data.UIDFrom),
 			Timestamp:    m.Data.TS.Time(),
 			CreatePortal: true,
@@ -311,7 +315,7 @@ func (c *ZaloClient) queueMessage(m *model.Message) {
 				return l.Str("message_id", string(m.Data.MsgID)).Str("message_type", m.Data.MsgType)
 			},
 		},
-		ID:                 networkid.MessageID(m.Data.MsgID),
+		ID:                 id,
 		Data:               m,
 		ConvertMessageFunc: c.convertMessage,
 		HandleExistingFunc: func(_ context.Context, _ *bridgev2.Portal, _ bridgev2.MatrixAPI, existing []*database.Message, m *model.Message) (bridgev2.UpsertResult, error) {

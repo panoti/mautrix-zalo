@@ -40,19 +40,21 @@ func (c *ZaloClient) FetchMessages(ctx context.Context, params bridgev2.FetchMes
 			return nil, err
 		}
 	}
-	result, messages := c.backfill(ctx, room{c.connector.Bridge.Bot, params.Portal.MXID}, messages, params.Count)
+	messages = c.latest(messages, params.Count)
 	if synced != nil {
-		result.MarkRead, result.ReadUpTo = readUntil(messages, synced.seen)
-		synced.unread = !result.MarkRead
+		read := countRead(messages, synced.seen)
+		messages, synced.unread = messages[:read], messages[read:]
 	}
-	return result, nil
+	return c.backfill(ctx, room{c.connector.Bridge.Bot, params.Portal.MXID}, messages), nil
 }
 
 // syncedChat goes along with the order to make a room.
 type syncedChat struct {
 	messages []api.SyncedMessage
 	seen     *model.LastSeen // nil if it isn't known
-	unread   bool            // set when the room is filled
+	// unread is set when the room is filled. These messages aren't in the room yet: some servers take a room as read
+	// at any receipt, also one for an older message, so they have to come after it.
+	unread []*model.Message
 }
 
 // groupHistory gets the latest messages of a group from Zalo.
@@ -93,18 +95,23 @@ func (c *ZaloClient) groupHistory(ctx context.Context, chat model.ID, count int)
 	return slices.DeleteFunc(messages, func(m *model.Message) bool { return recalled[m.Data.MsgID] }), nil
 }
 
-// backfill puts messages in order and turns the latest of them into Matrix's form. It also returns which ones those are.
-func (c *ZaloClient) backfill(ctx context.Context, to room, messages []*model.Message, count int) (*bridgev2.FetchMessagesResponse, []*model.Message) {
+// latest puts messages in order, the oldest first, and leaves only the last ones.
+func (c *ZaloClient) latest(messages []*model.Message, count int) []*model.Message {
 	messages = slices.DeleteFunc(messages, func(m *model.Message) bool { return c.wasRecalled(m.Data.MsgID) })
-	id := func(m *model.Message) networkid.MessageID { return messageID(m.Data.MsgID, m.Data.CliMsgID) }
 	slices.SortStableFunc(messages, func(a, b *model.Message) int {
-		return cmp.Or(a.Data.TS.Time().Compare(b.Data.TS.Time()), len(id(a))-len(id(b)), cmp.Compare(id(a), id(b)))
+		return cmp.Or(a.Data.TS.Time().Compare(b.Data.TS.Time()), len(idOf(a))-len(idOf(b)), cmp.Compare(idOf(a), idOf(b)))
 	})
-	messages = slices.CompactFunc(messages, func(a, b *model.Message) bool { return id(a) == id(b) })
-	messages = messages[max(0, len(messages)-count):]
+	messages = slices.CompactFunc(messages, func(a, b *model.Message) bool { return idOf(a) == idOf(b) })
+	return messages[max(0, len(messages)-count):]
+}
+
+func idOf(m *model.Message) networkid.MessageID { return messageID(m.Data.MsgID, m.Data.CliMsgID) }
+
+// backfill turns messages that were read into Matrix's form.
+func (c *ZaloClient) backfill(ctx context.Context, to room, messages []*model.Message) *bridgev2.FetchMessagesResponse {
 	together := map[networkid.MessageID]bool{}
 	for _, m := range messages {
-		together[id(m)] = true
+		together[idOf(m)] = true
 	}
 	result := &bridgev2.FetchMessagesResponse{Forward: true, MarkRead: true}
 	result.Messages = make([]*bridgev2.BackfillMessage, len(messages))
@@ -117,11 +124,11 @@ func (c *ZaloClient) backfill(ctx context.Context, to room, messages []*model.Me
 			result.Messages[i] = &bridgev2.BackfillMessage{
 				ConvertedMessage: c.convert(ctx, to, m, together),
 				Sender:           c.sender(m.Data.UIDFrom),
-				ID:               id(m),
+				ID:               idOf(m),
 				Timestamp:        m.Data.TS.Time(),
 			}
 		})
 	}
 	copies.Wait()
-	return result, messages
+	return result
 }

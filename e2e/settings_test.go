@@ -221,6 +221,9 @@ func (w *world) unreadChats(admin, an id.RoomID) {
 		return w.unread[room]
 	}
 	w.eventually("two unread messages", func() bool { return count() == 2 })
+	if old := w.message("", ghost("9981"), "đọc rồi"); old.RoomID != room {
+		w.t.Error("the message that was read is in another room")
+	}
 	w.eventually("the settings in the new room", func() bool { return group() != before && w.isMuted(group()) && w.isMarked(group()) })
 	if len(w.find("", "", "cũ quá")) != 0 {
 		w.t.Error("more unread chats than wanted")

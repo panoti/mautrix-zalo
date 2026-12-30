@@ -345,7 +345,17 @@ func (c *ZaloClient) openSynced(ctx context.Context, account Account, chats []ap
 		c.send(&simplevent.ChatResync{
 			EventMeta: simplevent.EventMeta{
 				Type: bridgev2.RemoteEventChatResync, PortalKey: key, Sender: c.sender(c.ownID()), CreatePortal: true,
-				PostHandleFunc: func(_ context.Context, portal *bridgev2.Portal) { made <- portal.MXID != "" },
+				PostHandleFunc: func(_ context.Context, portal *bridgev2.Portal) {
+					ok := portal.MXID != ""
+					go func() { // not in here: the room takes no more events until this is done
+						if ok {
+							for _, m := range filling.unread {
+								c.sendMessage(key, idOf(m), m)
+							}
+						}
+						made <- ok
+					}()
+				},
 			},
 			ChatInfo:        info,
 			LatestMessageTS: chat.LastTS.Time(),
@@ -358,7 +368,7 @@ func (c *ZaloClient) openSynced(ctx context.Context, account Account, chats []ap
 		case ok := <-made:
 			if ok {
 				count.opened++
-				if filling.unread {
+				if len(filling.unread) > 0 {
 					count.unread++
 				}
 				if muted {

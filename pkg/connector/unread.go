@@ -70,20 +70,19 @@ func chooseChats(all []api.SyncedConversation, seen lastSeen, most, mostUnread i
 	return chosen
 }
 
-// readUntil says how far messages, the oldest first, were read: all of them, or up to a time. The zero time means none.
-func readUntil(messages []*model.Message, seen *model.LastSeen) (all bool, until time.Time) {
+// countRead says how many of messages, the oldest first, were read.
+func countRead(messages []*model.Message, seen *model.LastSeen) int {
 	if seen == nil {
-		return true, time.Time{}
+		return len(messages)
 	}
-	for _, m := range slices.Backward(messages) {
+	for i, m := range slices.Backward(messages) {
 		// Who writes has read what came before.
-		read := m.IsSelf || seen.CliMsgID != "" && m.Data.CliMsgID == seen.CliMsgID ||
-			messageID(m.Data.MsgID, "") != "" && !newer(m.Data.MsgID, seen.MsgID)
-		if read {
-			return m == messages[len(messages)-1], m.Data.TS.Time()
+		if m.IsSelf || seen.CliMsgID != "" && m.Data.CliMsgID == seen.CliMsgID ||
+			messageID(m.Data.MsgID, "") != "" && !newer(m.Data.MsgID, seen.MsgID) {
+			return i + 1
 		}
 	}
-	return len(messages) == 0, time.Time{}
+	return 0
 }
 
 // readElsewhere marks a room as read up to a message, because it was read on another device.
