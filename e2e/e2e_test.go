@@ -211,11 +211,7 @@ func (w *world) zalo(method, path string, body, answer any) {
 type state struct {
 	Sent []struct {
 		Content struct {
-			Msg         string `json:"msg"`
-			Attachments []struct {
-				Name string
-				Data []byte
-			} `json:"attachments"`
+			Msg    string `json:"msg"`
 			Styles []struct {
 				Start, Len int
 				St         string
@@ -230,6 +226,10 @@ type state struct {
 				CliMsgID string `json:"cliMsgId"`
 				UIDFrom  string `json:"uidFrom"`
 			} `json:"quote"`
+		}
+		Files []struct {
+			Name string
+			Data []byte
 		}
 		Chat string
 		Kind int
@@ -268,6 +268,7 @@ func (w *world) startBridge() {
 	w.bridge = exec.Command(env(w.t, "TEST_BRIDGE"), "--no-update", "-c", filepath.Join(w.dir, "config.yaml"))
 	w.bridge.Stdout, w.bridge.Stderr = log, log
 	w.bridge.Env = append(os.Environ(),
+		"GORACE=exitcode=0", // see races
 		"FAKE_ADDRESS="+fakeAt, "FAKE_STATE="+filepath.Join(w.dir, "zalo.json"),
 		// As in a real setup, where secrets are not in the file.
 		"BRIDGE_NETWORK__SESSION_KEY="+strings.Repeat("ab", 32), "BRIDGE_DATABASE__URI="+env(w.t, "DATABASE_URL"))
@@ -287,6 +288,30 @@ func (w *world) startBridge() {
 	})
 	// The framework still finishes its start, and has a race with a command that comes at that moment.
 	time.Sleep(500 * time.Millisecond)
+}
+
+// knownRaces are in the framework and do no harm: it sets the type of a sticker while it reports that the sticker has
+// arrived, and it reads the name of a new chat for its answer while it sets the name.
+var knownRaces = [][2]string{
+	{"bridgev2.(*Portal).handleMatrixMessage()", "matrix.(*Connector).sendSuccessCheckpoint()"},
+	{"bridgev2.(*Portal).updateName()", "commands.fnResolveIdentifier()"},
+}
+
+// races fails the test for every other report of the race detector.
+func (w *world) races() {
+	log, err := os.ReadFile(env(w.t, "TEST_LOG"))
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	for _, report := range strings.Split(string(log), "WARNING: DATA RACE\n")[1:] {
+		report, _, _ = strings.Cut(report, "\n==================")
+		where, _, _ := strings.Cut(report, "\nGoroutine ")
+		if !slices.ContainsFunc(knownRaces, func(known [2]string) bool {
+			return strings.Contains(where, known[0]) && strings.Contains(where, known[1])
+		}) {
+			w.t.Errorf("a data race:\n%s", report)
+		}
+	}
 }
 
 func (w *world) stopBridge() {
@@ -630,4 +655,5 @@ func TestBridge(t *testing.T) {
 	w.say(admin, "logout 9990")
 	w.eventually("the end of the connection", func() bool { return !w.state().Connected })
 	w.stopBridge()
+	w.races()
 }

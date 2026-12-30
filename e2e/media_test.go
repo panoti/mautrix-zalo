@@ -177,11 +177,11 @@ func (w *world) media(an id.RoomID) {
 	last := func(n int) (msg, name string, data []byte) {
 		t.Helper()
 		w.eventually("the file in Zalo", func() bool { return len(w.state().Sent) >= n })
-		content := w.state().Sent[n-1].Content
-		if len(content.Attachments) != 1 {
-			return content.Msg, "", nil
+		message := w.state().Sent[n-1]
+		if len(message.Files) != 1 {
+			return message.Content.Msg, "", nil
 		}
-		return content.Msg, content.Attachments[0].Name, content.Attachments[0].Data
+		return message.Content.Msg, message.Files[0].Name, message.Files[0].Data
 	}
 	n := len(w.state().Sent)
 	send(event.MsgImage, event.EventMessage, "IMG 1.JPG", "nhìn nè", "image/jpeg", photo, nil)

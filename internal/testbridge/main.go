@@ -41,6 +41,7 @@ type stored struct {
 
 type sent struct {
 	Content model.MessageContent
+	Files   []model.AttachmentSource // the content leaves them out of its JSON
 	Chat    model.ID
 	Kind    model.ThreadType
 }
@@ -348,7 +349,7 @@ func (f *fake) SendMessage(_ context.Context, content model.MessageContent, chat
 		return api.SendMessageResponse{}, &zca.APIError{Code: 114, Message: "made-up refusal"}
 	}
 	f.mu.Lock()
-	f.sent = append(f.sent, sent{content, chat, kind})
+	f.sent = append(f.sent, sent{content, content.Attachments, chat, kind})
 	f.mu.Unlock()
 	if len(content.Attachments) > 0 {
 		var answer api.SendMessageResponse
