@@ -337,6 +337,14 @@ func (f *fake) GetStickersDetail(_ context.Context, ids ...int) (stickers []mode
 	return stickers, nil
 }
 
+func (f *fake) GetInstalledStickers(context.Context) (api.InstalledStickers, error) {
+	return api.InstalledStickers{CategoryIDs: []model.Int{99902, 99901, 99909}, Version: 1}, nil
+}
+
+func (f *fake) GetStickerStore(context.Context) ([]model.StickerCategoryInfo, error) {
+	return []model.StickerCategoryInfo{{ID: 99901, Name: "Mèo con"}, {ID: 99902, Name: "Vịt Vàng"}, {ID: 99903, Name: "Gấu"}}, nil
+}
+
 func (f *fake) FindUser(_ context.Context, phone string, _ model.AvatarSize) (model.UserBasic, error) {
 	if phone != "0900000001" {
 		return model.UserBasic{}, nil

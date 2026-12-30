@@ -57,7 +57,7 @@ func (zc *ZaloConnector) Init(bridge *bridgev2.Bridge) {
 		zc.Zalo = realZalo{zca.Options{Logger: slog.New(slog.NewJSONHandler(os.Stdout, nil))}}
 	}
 	if processor, ok := bridge.Commands.(*commands.Processor); ok {
-		processor.AddHandlers(cmdOpen, cmdReconnect, cmdSync)
+		processor.AddHandlers(cmdOpen, cmdReconnect, cmdStickers, cmdSync)
 	}
 }
 

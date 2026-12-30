@@ -37,6 +37,8 @@ type Account interface {
 	ChangeGroupName(ctx context.Context, name string, groupID model.ID) error
 	ChangeGroupAvatar(ctx context.Context, source model.AttachmentSource, groupID model.ID) error
 
+	GetInstalledStickers(ctx context.Context) (api.InstalledStickers, error)
+	GetStickerStore(ctx context.Context) ([]model.StickerCategoryInfo, error)
 	GetStickersDetail(ctx context.Context, stickerIDs ...int) ([]model.StickerDetail, error)
 	FindUser(ctx context.Context, phoneNumber string, avatarSize model.AvatarSize) (model.UserBasic, error)
 	GetAllFriends(ctx context.Context, options api.GetAllFriendsOptions) ([]model.User, error)

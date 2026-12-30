@@ -457,6 +457,8 @@ func TestBridge(t *testing.T) {
 		t.Errorf("the QR login was followed by %d more logins, want 0", n)
 	}
 
+	w.message(admin, bot, "3. set 99909")
+
 	// The phone sends its latest chats once its owner agrees. What arrives meanwhile comes after the old messages.
 	w.message(admin, bot, "Your phone asks")
 	w.receive(0, "9993", "0", "tin mới", nil)

@@ -51,6 +51,7 @@ type ZaloClient struct {
 	catchUp  catchUp
 	echoes   echoes
 	stickers stickers
+	sets     stickerSets
 	phone    phone
 }
 
