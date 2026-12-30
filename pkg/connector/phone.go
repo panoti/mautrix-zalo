@@ -186,9 +186,9 @@ func (c *ZaloClient) askPhone(ctx context.Context, account Account, seen lastSee
 				said[p.DeviceStatus] = true
 				switch p.DeviceStatus {
 				case api.SyncDeviceIdle:
-					tell("Open Zalo on your phone, it has to send the chats.")
+					tell("Open Zalo on your phone and stay in it for a minute. It only sends the chats while it is open.")
 				case api.SyncDeviceWaitingConfirm:
-					tell("Your phone asks whether to sync its messages. Say yes there.")
+					tell("Your phone asks whether to sync its messages. Say yes there, then stay in Zalo for a minute.")
 				}
 			},
 		})
@@ -226,6 +226,7 @@ func (c *ZaloClient) phoneSync(ctx context.Context, account Account) string {
 		return phoneError(err)
 	}
 	log.Info().Int("chats", len(answer.Conversations)).Int("failed_parts", answer.Failed).
+		Int("missing", answer.Missing).AnErr("stopped", answer.Stopped).
 		Any("shapes", shapes(answer.Conversations)).Msg("Got chats from the phone")
 	c.tell(ctx, "Got the latest chats from your phone. Making their rooms now.")
 	if !c.mutesKnown() {
@@ -251,6 +252,9 @@ func (c *ZaloClient) phoneSync(ctx context.Context, account Account) string {
 	}
 	if answer.Failed > 0 {
 		result += " The phone couldn't send some of the messages."
+	}
+	if answer.Missing > 0 {
+		result += fmt.Sprintf(" Your phone stopped sending before the last %d chats. Send `sync` to get them, and stay in Zalo meanwhile.", answer.Missing)
 	}
 	return result
 }
