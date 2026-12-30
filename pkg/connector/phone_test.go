@@ -97,7 +97,7 @@ func TestAskPhone(t *testing.T) {
 						later(20*time.Second, func() { test.after(c, account) })
 					}
 				}()
-				answer, next, err := c.askPhone(ctx, account, func(text string) { told = append(told, text) })
+				answer, next, err := c.askPhone(ctx, account, lastSeen{}, func(text string) { told = append(told, text) })
 				took := time.Since(start)
 				cancel()
 				if !errors.Is(err, test.want) || test.want == nil && (err != nil || next == nil || len(answer.Conversations) != 1) {

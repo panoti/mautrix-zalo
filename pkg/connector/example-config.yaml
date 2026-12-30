@@ -6,6 +6,8 @@ max_group_members: 100
 # How many of the latest chats to get from the phone after a login, with the messages of the last two weeks.
 # The phone asks its owner first. 0 turns this off. backfill.max_initial_messages limits the messages of each chat.
 sync_chats: 30
+# How many older chats come along because they have something unread.
+sync_unread_chats: 20
 # Whether the others see in Zalo that you read their messages in Matrix.
 send_seen: true
 # The biggest file to copy, in megabytes, in both directions. Your Matrix server has a limit of its own.

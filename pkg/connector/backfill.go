@@ -30,8 +30,9 @@ func (c *ZaloClient) FetchMessages(ctx context.Context, params bridgev2.FetchMes
 		return nothing, nil
 	}
 	var messages []*model.Message
-	if synced, ok := params.BundledData.([]api.SyncedMessage); ok {
-		messages = syncedMessages(synced)
+	synced, _ := params.BundledData.(*syncedChat)
+	if synced != nil {
+		messages = syncedMessages(synced.messages)
 	}
 	if len(messages) == 0 && kind == model.ThreadGroup {
 		var err error
@@ -39,7 +40,19 @@ func (c *ZaloClient) FetchMessages(ctx context.Context, params bridgev2.FetchMes
 			return nil, err
 		}
 	}
-	return c.backfill(ctx, room{c.connector.Bridge.Bot, params.Portal.MXID}, messages, params.Count), nil
+	result, messages := c.backfill(ctx, room{c.connector.Bridge.Bot, params.Portal.MXID}, messages, params.Count)
+	if synced != nil {
+		result.MarkRead, result.ReadUpTo = readUntil(messages, synced.seen)
+		synced.unread = !result.MarkRead
+	}
+	return result, nil
+}
+
+// syncedChat goes along with the order to make a room.
+type syncedChat struct {
+	messages []api.SyncedMessage
+	seen     *model.LastSeen // nil if it isn't known
+	unread   bool            // set when the room is filled
 }
 
 // groupHistory gets the latest messages of a group from Zalo.
@@ -80,8 +93,8 @@ func (c *ZaloClient) groupHistory(ctx context.Context, chat model.ID, count int)
 	return slices.DeleteFunc(messages, func(m *model.Message) bool { return recalled[m.Data.MsgID] }), nil
 }
 
-// backfill puts messages in order and turns the latest of them into Matrix's form.
-func (c *ZaloClient) backfill(ctx context.Context, to room, messages []*model.Message, count int) *bridgev2.FetchMessagesResponse {
+// backfill puts messages in order and turns the latest of them into Matrix's form. It also returns which ones those are.
+func (c *ZaloClient) backfill(ctx context.Context, to room, messages []*model.Message, count int) (*bridgev2.FetchMessagesResponse, []*model.Message) {
 	messages = slices.DeleteFunc(messages, func(m *model.Message) bool { return c.wasRecalled(m.Data.MsgID) })
 	id := func(m *model.Message) networkid.MessageID { return messageID(m.Data.MsgID, m.Data.CliMsgID) }
 	slices.SortStableFunc(messages, func(a, b *model.Message) int {
@@ -110,5 +123,5 @@ func (c *ZaloClient) backfill(ctx context.Context, to room, messages []*model.Me
 		})
 	}
 	copies.Wait()
-	return result
+	return result, messages
 }

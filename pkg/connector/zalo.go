@@ -24,7 +24,7 @@ type Account interface {
 	Listen(ctx context.Context, handler func(model.Event)) error
 	RequestOldMessages(ctx context.Context, threadType model.ThreadType, lastMsgID model.ID) error
 	SyncMessages(ctx context.Context, options api.SyncMessagesOptions) (api.SyncMessagesResponse, error)
-	RequestOldReactions(ctx context.Context, threadType model.ThreadType, lastMsgID model.ID) error
+	RequestOldReactions(ctx context.Context, threadType model.ThreadType, lastActionID model.ID) error
 	SendMessage(ctx context.Context, content model.MessageContent, threadID model.ID, threadType model.ThreadType) (api.SendMessageResponse, error)
 	UploadAttachment(ctx context.Context, sources []model.AttachmentSource, threadID model.ID, threadType model.ThreadType) ([]api.UploadedAttachment, error)
 	UploadVoice(ctx context.Context, source model.AttachmentSource, threadID model.ID, threadType model.ThreadType) (api.UploadedAttachment, error)
@@ -50,6 +50,12 @@ type Account interface {
 	GetGroupInfo(ctx context.Context, groupIDs ...model.ID) (api.GroupInfoResponse, error)
 	GetGroupMembersInfo(ctx context.Context, memberIDs ...model.ID) (api.GetGroupMembersInfoResponse, error)
 	GetUserInfo(ctx context.Context, userIDs []model.ID, avatarSize model.AvatarSize) (api.UserInfoResponse, error)
+	GetLastSeen(ctx context.Context, users, groups []model.ID) ([]model.LastSeen, error)
+	GetMute(ctx context.Context) (api.Mutes, error)
+	SetMute(ctx context.Context, options api.SetMuteOptions, threadID model.ID, threadType model.ThreadType) error
+	GetUnreadMark(ctx context.Context) (api.UnreadMarks, error)
+	AddUnreadMark(ctx context.Context, threadID model.ID, threadType model.ThreadType) (updateID model.ID, err error)
+	RemoveUnreadMark(ctx context.Context, threadID model.ID, threadType model.ThreadType) (updateID model.ID, err error)
 	GetCloudMessage(ctx context.Context, groupID model.ID, options api.GetCloudMessageOptions) (api.GetCloudMessageResponse, error)
 }
 

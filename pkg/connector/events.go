@@ -47,6 +47,10 @@ func (c *ZaloClient) handleEvent(ctx context.Context, account Account, e model.E
 		c.login.BridgeState.Send(status.BridgeState{StateEvent: status.StateConnected})
 		c.startCatchUp(ctx, account)
 		c.refreshStickers(nil)
+		go func() {
+			c.refreshMutes(ctx, account)
+			c.refreshUnreadMarks(ctx, account)
+		}()
 		c.syncIfWanted()
 		return
 	case *model.Disconnected:
@@ -60,6 +64,16 @@ func (c *ZaloClient) handleEvent(ctx context.Context, account Account, e model.E
 		return
 	case *model.StickersChanged:
 		c.refreshStickers(nil)
+		return
+	case *model.OldReactions:
+		if c.gotOldReactions(e) {
+			return
+		}
+	case *model.MuteChanged:
+		c.muteChanged(e)
+		return
+	case *model.UnreadMarkChanged:
+		c.unreadMarkChanged(e)
 		return
 	case *model.SyncEvent:
 		c.login.Log.Info().Str("act", e.Act).Strs("fields", signalFields(e.Data)).Msg("Signal from the phone")
@@ -255,6 +269,10 @@ func (c *ZaloClient) queue(e model.Event) {
 					LastTarget: networkid.MessageID(seen.Data.MsgID),
 				})
 			}
+		}
+	case *model.ReadElsewhere:
+		for _, seen := range e.Chats {
+			c.readElsewhere(seen)
 		}
 	case *model.GroupEvent:
 		c.send(&simplevent.ChatResync{

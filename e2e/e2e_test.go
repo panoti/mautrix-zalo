@@ -45,6 +45,7 @@ type world struct {
 	mu     sync.Mutex
 	events []*event.Event
 	joined map[id.RoomID]bool
+	unread map[id.RoomID]int
 }
 
 func env(t *testing.T, name string) string {
@@ -61,14 +62,17 @@ func newWorld(t *testing.T) *world {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w := &world{t: t, client: client, dir: t.TempDir(), joined: map[id.RoomID]bool{}}
+	w := &world{t: t, client: client, dir: t.TempDir(), joined: map[id.RoomID]bool{}, unread: map[id.RoomID]int{}}
 	w.register(server)
 	syncer := client.Syncer.(*mautrix.DefaultSyncer)
 	syncer.OnSync(func(_ context.Context, answer *mautrix.RespSync, _ string) bool {
 		w.mu.Lock()
 		defer w.mu.Unlock()
-		for room := range answer.Rooms.Join {
+		for room, news := range answer.Rooms.Join {
 			w.joined[room] = true
+			if news.UnreadNotifications != nil {
+				w.unread[room] = news.UnreadNotifications.NotificationCount
+			}
 		}
 		for room := range answer.Rooms.Invite {
 			if !w.joined[room] {
@@ -335,10 +339,12 @@ const config = `
 env_config_prefix: BRIDGE_
 network:
   max_group_members: 100
-  sync_chats: 30
+  sync_chats: 2
+  sync_unread_chats: 1
 bridge:
   command_prefix: "!zalo"
   personal_filtering_spaces: true
+  mute_only_on_create: false
   permissions:
     "@owner:bridge.test": admin
 database:
@@ -697,6 +703,10 @@ func TestBridge(t *testing.T) {
 	w.message(admin, bot, "Opened Đường Bình")
 	w.say(admin, "open nobody")
 	w.message(admin, bot, "No friend or group")
+
+	w.oldReactions(admin, again)
+	w.settings(an)
+	w.unreadChats(admin, an)
 
 	w.say(admin, "logout 9990")
 	w.eventually("the end of the connection", func() bool { return !w.state().Connected })

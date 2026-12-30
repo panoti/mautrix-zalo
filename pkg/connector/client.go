@@ -62,6 +62,10 @@ type ZaloClient struct {
 	stickers stickers
 	sets     stickerSets
 	phone    phone
+
+	reactions   oldReactions
+	mutes       mutes
+	unreadMarks unreadMarks
 }
 
 var (
@@ -119,6 +123,9 @@ func (c *ZaloClient) Disconnect() {
 	c.mu.Lock()
 	cancel, done := c.cancel, c.done
 	c.mu.Unlock()
+	c.mutes.mu.Lock()
+	c.stopMuteTimer()
+	c.mutes.mu.Unlock()
 	if cancel == nil {
 		return
 	}

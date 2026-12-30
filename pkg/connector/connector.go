@@ -19,6 +19,7 @@ import (
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/commands"
 	"maunium.net/go/mautrix/bridgev2/database"
+	"maunium.net/go/mautrix/bridgev2/networkid"
 )
 
 // Config is the "network" part of the settings.
@@ -29,6 +30,8 @@ type Config struct {
 	MaxGroupMembers int `yaml:"max_group_members"`
 	// SyncChats is how many of the latest chats the phone is asked for after a login. 0 turns that off.
 	SyncChats int `yaml:"sync_chats"`
+	// SyncUnreadChats is how many older chats come along because they have something unread.
+	SyncUnreadChats int `yaml:"sync_unread_chats"`
 	// SendSeen shows the others in Zalo what was read in Matrix.
 	SendSeen bool `yaml:"send_seen"`
 	// MaxFileSize is in megabytes, for files in both directions.
@@ -85,6 +88,7 @@ func (zc *ZaloConnector) GetConfig() (example string, data any, upgrader configu
 		helper.Copy(configupgrade.Str, "session_key")
 		helper.Copy(configupgrade.Int, "max_group_members")
 		helper.Copy(configupgrade.Int, "sync_chats")
+		helper.Copy(configupgrade.Int, "sync_unread_chats")
 		helper.Copy(configupgrade.Bool, "send_seen")
 		helper.Copy(configupgrade.Int, "max_file_size")
 	})
@@ -96,6 +100,9 @@ func (zc *ZaloConnector) ValidateConfig() (err error) {
 	}
 	if zc.Config.SyncChats < 0 {
 		return errors.New("network.sync_chats must not be less than 0")
+	}
+	if zc.Config.SyncUnreadChats < 0 {
+		return errors.New("network.sync_unread_chats must not be less than 0")
 	}
 	if zc.Config.MaxFileSize <= 0 {
 		return errors.New("network.max_file_size must be more than 0")
@@ -113,6 +120,8 @@ type UserLoginMetadata struct {
 	// Recalled are the last messages that were taken back. Zalo still sends them when asked for missed messages, and
 	// the framework forgets what was removed.
 	Recalled []model.ID `json:"recalled,omitempty"`
+	// UnreadMarks are the rooms that somebody marked as unread.
+	UnreadMarks []networkid.PortalID `json:"unread_marks,omitempty"`
 	// Stickers are the sets of stickers in Matrix.
 	Stickers StickerMetadata `json:"stickers,omitzero"`
 }

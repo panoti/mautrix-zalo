@@ -11,6 +11,7 @@ import (
 	"os"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -28,9 +29,12 @@ const (
 	// These two are only on the phone at first.
 	old      = model.ID("9993")
 	oldGroup = model.ID("9998")
+	// These two are older still, and only come along if they are unread.
+	older  = model.ID("9981")
+	oldest = model.ID("9982")
 )
 
-var people = map[model.ID]string{own: "Chủ", "9991": "An", "9992": "Đường Bình", "9994": "Dung", old: "Cường", cloud: "My Documents"}
+var people = map[model.ID]string{own: "Chủ", "9991": "An", "9992": "Đường Bình", "9994": "Dung", old: "Cường", cloud: "My Documents", older: "Hà", oldest: "Khoa"}
 
 var groups = map[model.ID]string{group: "Nhóm thử", oldGroup: "Nhóm cũ"}
 
@@ -74,16 +78,24 @@ type fake struct {
 	// Reactions are asked for after a break, like messages.
 	Reactions []reaction
 	Installed []model.Int // sets of stickers
-	sent      []sent
-	calls     []call
-	files     map[string][]byte
-	logins    int
-	scanned   chan struct{}
-	agreed    chan bool // what the owner says on the phone
-	live      chan model.Event
-	kick      chan error
-	down      chan struct{} // closed when the connection drops
-	away      chan struct{} // closed when it can come back
+	settings
+	sent    []sent
+	calls   []call
+	files   map[string][]byte
+	logins  int
+	scanned chan struct{}
+	agreed  chan bool // what the owner says on the phone
+	live    chan model.Event
+	kick    chan error
+	down    chan struct{} // closed when the connection drops
+	away    chan struct{} // closed when it can come back
+}
+
+// deliver sends an event if the bridge is connected. f.mu is held.
+func (f *fake) deliver(e model.Event) {
+	if f.live != nil {
+		f.live <- e
+	}
 }
 
 func (f *fake) save() {
@@ -228,7 +240,7 @@ func (f *fake) SyncMessages(ctx context.Context, options api.SyncMessagesOptions
 			if data.MsgType == "" {
 				data.MsgType = "webchat"
 			}
-			result.LastTS = data.TS
+			result.LastTS, result.LastMsgID = data.TS, data.MsgID
 			result.Messages = append(result.Messages, api.SyncedMessage{Message: model.Message{
 				Type: kind, ThreadID: id, IsSelf: data.UIDFrom == own, Data: data,
 			}})
@@ -244,8 +256,21 @@ func (f *fake) SyncMessages(ctx context.Context, options api.SyncMessagesOptions
 			model.MessageData{MsgID: "804", UIDFrom: old, MsgType: "phone.35", Content: model.Content{Object: json.RawMessage(`{"title":"Hai bạn đã kết bạn"}`)}}),
 		chat(model.ThreadGroup, oldGroup, model.MessageData{MsgID: "805", UIDFrom: "9992", Content: text("nhóm hôm kia")}),
 		chat(model.ThreadUser, "", model.MessageData{MsgID: "806", UIDFrom: "9992", Content: text("không rõ ở đâu")}),
+		chat(model.ThreadUser, older,
+			model.MessageData{MsgID: "811", UIDFrom: older, Content: text("đọc rồi")},
+			model.MessageData{MsgID: "812", UIDFrom: older, Content: text("chưa đọc một")},
+			model.MessageData{MsgID: "813", UIDFrom: older, Content: text("chưa đọc hai")}),
+		chat(model.ThreadUser, oldest, model.MessageData{MsgID: "821", UIDFrom: oldest, Content: text("cũ quá")}),
 	}
-	return answer, nil
+	all := slices.Clone(answer.Conversations)
+	for i := range all {
+		all[i].Messages = nil
+	}
+	chosen, err := options.Choose(ctx, all)
+	answer.Conversations = slices.DeleteFunc(answer.Conversations, func(chat api.SyncedConversation) bool {
+		return !slices.ContainsFunc(chosen, func(one api.SyncedConversation) bool { return one.Type == chat.Type && one.ThreadID == chat.ThreadID })
+	})
+	return answer, err
 }
 
 func (f *fake) called(name string, chat model.ID, args any) {
@@ -300,6 +325,9 @@ func (f *fake) SendVideo(_ context.Context, options api.SendVideoOptions, chat m
 func (f *fake) react(kind model.ThreadType, data model.ReactionData) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if data.TS == "" {
+		data.TS = model.Timestamp(strconv.FormatInt(time.Now().UnixMilli(), 10))
+	}
 	f.Reactions = append(f.Reactions, reaction{kind, data})
 	f.save()
 	if f.live != nil {
@@ -315,9 +343,26 @@ func (f *fake) AddReaction(_ context.Context, icon model.ReactionIcon, message m
 	return []model.ID{"1"}, nil
 }
 
+// RequestOldReactions sends pages of two when asked from the start. After a break it is asked with the number of a message.
 func (f *fake) RequestOldReactions(_ context.Context, kind model.ThreadType, last model.ID) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if from, ok := strings.CutPrefix(string(last), "50000"); ok || last == "1" {
+		start, _ := strconv.Atoi(from)
+		page := &model.OldReactions{IsGroup: kind == model.ThreadGroup}
+		for i, r := range f.Reactions {
+			if i < start || r.Kind != kind {
+				continue
+			}
+			if page.More = len(page.Reactions) == 2; page.More {
+				break
+			}
+			page.Reactions = append(page.Reactions, model.NewReaction(own, r.Data, page.IsGroup))
+			page.LastActionID = model.ID("50000" + strconv.Itoa(i+1))
+		}
+		f.live <- page
+		return nil
+	}
 	old := &model.OldReactions{IsGroup: kind == model.ThreadGroup}
 	after, _ := strconv.Atoi(string(last))
 	for _, r := range f.Reactions {
@@ -525,6 +570,18 @@ func (f *fake) serve(address string) {
 		}
 		f.react(data.Kind, data.Data)
 	})
+	// The same for some that the bridge doesn't hear of.
+	http.HandleFunc("POST /oldreactions", func(_ http.ResponseWriter, r *http.Request) {
+		var list []reaction
+		if err := json.NewDecoder(r.Body).Decode(&list); err != nil {
+			panic(err)
+		}
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.Reactions = append(f.Reactions, list...)
+		f.save()
+	})
+	f.serveSettings()
 	http.HandleFunc("POST /stickers", func(_ http.ResponseWriter, r *http.Request) {
 		var sets []model.Int
 		if err := json.NewDecoder(r.Body).Decode(&sets); err != nil {

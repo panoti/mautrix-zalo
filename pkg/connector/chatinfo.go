@@ -102,8 +102,14 @@ func (c *ZaloClient) GetChatInfo(ctx context.Context, portal *bridgev2.Portal) (
 	if !ok {
 		return nil, fmt.Errorf("not a Zalo chat: %s", portal.ID)
 	}
+	var mute *bridgev2.UserLocalPortalInfo
+	if portal.MXID == "" { // the others are told in mute.go
+		mute = c.muteOf(portal.ID)
+	}
 	if kind == model.ThreadUser {
-		return c.directChat(chat), nil
+		info := c.directChat(chat)
+		info.UserLocal = mute
+		return info, nil
 	}
 	account, err := c.connected()
 	if err != nil {
@@ -117,7 +123,9 @@ func (c *ZaloClient) GetChatInfo(ctx context.Context, portal *bridgev2.Portal) (
 	if !ok {
 		return nil, errors.New("Zalo doesn't know this group, or you are not in it any more")
 	}
-	return c.groupChat(ctx, account, group), nil
+	info := c.groupChat(ctx, account, group)
+	info.UserLocal = mute
+	return info, nil
 }
 
 func (c *ZaloClient) directChat(other model.ID) *bridgev2.ChatInfo {
