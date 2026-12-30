@@ -29,13 +29,21 @@ func init() {
 	})
 }
 
-// Zalo looks at how often a client logs in, so failures are answered with long pauses. Variables for the tests.
-var (
-	firstPause = 30 * time.Second
-	longPause  = 15 * time.Minute
-	// Zalo changes the cookies while the client runs.
+const (
+	// longPause is the longest one after failures. The first is ZaloConnector.FirstPause.
+	longPause = 15 * time.Minute
+	// saveEvery is for the cookies, which Zalo changes while the client runs.
 	saveEvery = time.Hour
 )
+
+// connection is what is known about the live connection.
+type connection struct {
+	number  int // of connections so far
+	up      bool
+	since   time.Time
+	over    error         // why there won't be another one, until the owner does something
+	changed chan struct{} // closed at every change
+}
 
 // ZaloClient is one Zalo account in the bridge.
 type ZaloClient struct {
@@ -46,6 +54,7 @@ type ZaloClient struct {
 	account Account    // nil while not logged in
 	cancel  context.CancelFunc
 	done    chan struct{}
+	link    connection
 
 	sending  sync.Mutex // one message at a time for the whole account
 	catchUp  catchUp
@@ -92,6 +101,7 @@ func (c *ZaloClient) start(account Account) {
 	ctx, cancel := context.WithCancel(c.login.Log.WithContext(c.connector.Bridge.BackgroundCtx))
 	done := make(chan struct{})
 	c.cancel, c.done, c.account = cancel, done, account
+	c.link.over = nil
 	go func() {
 		defer close(done)
 		c.run(ctx, account)
@@ -122,7 +132,7 @@ func (c *ZaloClient) Disconnect() {
 
 func (c *ZaloClient) run(ctx context.Context, account Account) {
 	log := c.login.Log
-	pause := firstPause
+	pause := c.connector.FirstPause
 	for {
 		if account == nil {
 			c.login.BridgeState.Send(status.BridgeState{StateEvent: status.StateConnecting})
@@ -133,6 +143,7 @@ func (c *ZaloClient) run(ctx context.Context, account Account) {
 				return
 			case errors.Is(err, errNoSession), errors.Is(err, zca.ErrSessionRefused):
 				log.Err(err).Msg("The Zalo session is over")
+				c.setOver(zca.ErrSessionRefused)
 				c.reportExpired()
 				return
 			case err != nil:
@@ -153,15 +164,17 @@ func (c *ZaloClient) run(ctx context.Context, account Account) {
 		case errors.Is(err, zca.ErrKicked):
 			log.Warn().Msg("Zalo Web was opened somewhere else, not reconnecting")
 			c.setPaused(true)
+			c.setOver(zca.ErrKicked)
 			c.reportKicked()
 			return
 		case errors.Is(err, zca.ErrSessionRefused):
 			log.Err(err).Msg("The Zalo session is over")
+			c.setOver(zca.ErrSessionRefused)
 			c.reportExpired()
 			return
 		}
 		if time.Since(started) > longPause {
-			pause = firstPause
+			pause = c.connector.FirstPause
 		}
 		log.Err(err).Dur("pause", pause).Msg("The Zalo connection ended")
 		if !c.waitOffline(ctx, &pause) {
@@ -258,6 +271,73 @@ func (c *ZaloClient) setAccount(account Account) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.account = account
+	if account == nil {
+		c.link.up = false
+	}
+}
+
+// setUp notes that the live connection is there, or that it has ended. It returns how long it was there.
+func (c *ZaloClient) setUp(up bool) (lasted time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.link.up = up; up {
+		c.link.number++
+		c.link.since = time.Now()
+	} else if !c.link.since.IsZero() {
+		lasted = time.Since(c.link.since)
+	}
+	c.link.tell()
+	return lasted
+}
+
+func (c *ZaloClient) setOver(why error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.link.over = why
+	c.link.tell()
+}
+
+func (l *connection) tell() {
+	if l.changed != nil {
+		close(l.changed)
+		l.changed = nil
+	}
+}
+
+func (c *ZaloClient) connectionNumber() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.link.number
+}
+
+func (c *ZaloClient) isUp() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.link.up && c.account != nil
+}
+
+// waitConnected waits for a connection that is newer than the one with this number. It ends early if there won't be one
+// without the owner.
+func (c *ZaloClient) waitConnected(ctx context.Context, last int) (Account, error) {
+	for {
+		c.mu.Lock()
+		if c.link.changed == nil {
+			c.link.changed = make(chan struct{})
+		}
+		link, account := c.link, c.account
+		c.mu.Unlock()
+		switch {
+		case link.over != nil:
+			return nil, link.over
+		case link.up && link.number > last && account != nil:
+			return account, nil
+		}
+		select {
+		case <-link.changed:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
 }
 
 // connected returns the account, or an error to show when there is no connection.
@@ -294,6 +374,7 @@ func (c *ZaloClient) LogoutRemote(ctx context.Context) {
 			c.login.Log.Err(err).Msg("Failed to log out of Zalo")
 		}
 	}
+	c.setOver(zca.ErrLoggedOut)
 	c.Disconnect()
 }
 

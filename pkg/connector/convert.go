@@ -116,7 +116,7 @@ func describe(data model.MessageData) *event.MessageEventContent {
 		return result
 	case data.MsgType == "chat.link", data.MsgType == "chat.recommended":
 		// A link that someone typed: the title is their text, often with the link in it.
-		result.Body = strings.TrimSpace(attachment.Title)
+		result.Body = strings.TrimSpace(msgconv.WithEmoji(attachment.Title))
 		if attachment.Href != "" && !strings.Contains(result.Body, attachment.Href) {
 			result.Body = strings.TrimSpace(result.Body + "\n" + attachment.Href)
 		}

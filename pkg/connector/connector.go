@@ -2,6 +2,7 @@
 package connector
 
 import (
+	"cmp"
 	"context"
 	"crypto/cipher"
 	_ "embed"
@@ -10,6 +11,7 @@ import (
 	"log/slog"
 	"os"
 	"slices"
+	"time"
 
 	zca "github.com/panoti/zca-go"
 	"github.com/panoti/zca-go/model"
@@ -41,6 +43,9 @@ type ZaloConnector struct {
 	Bridge *bridgev2.Bridge
 	Config Config
 	Zalo   Zalo
+	// FirstPause is how long the first pause after a lost connection is, 30 seconds if not set. Zalo looks at how often a
+	// client logs in, so only tests make it shorter.
+	FirstPause time.Duration
 
 	seal cipher.AEAD
 }
@@ -53,6 +58,7 @@ var (
 
 func (zc *ZaloConnector) Init(bridge *bridgev2.Bridge) {
 	zc.Bridge = bridge
+	zc.FirstPause = cmp.Or(zc.FirstPause, 30*time.Second)
 	if zc.Zalo == nil {
 		zc.Zalo = realZalo{zca.Options{Logger: slog.New(slog.NewJSONHandler(os.Stdout, nil))}}
 	}
@@ -145,7 +151,7 @@ func (zc *ZaloConnector) GetCapabilities() *bridgev2.NetworkGeneralCapabilities 
 	}
 }
 
-func (zc *ZaloConnector) GetBridgeInfoVersion() (info, capabilities int) { return 1, 2 }
+func (zc *ZaloConnector) GetBridgeInfoVersion() (info, capabilities int) { return 1, 3 }
 
 func (zc *ZaloConnector) LoadUserLogin(_ context.Context, login *bridgev2.UserLogin) error {
 	login.Client = &ZaloClient{connector: zc, login: login}

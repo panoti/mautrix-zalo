@@ -82,6 +82,8 @@ type fake struct {
 	agreed    chan bool // what the owner says on the phone
 	live      chan model.Event
 	kick      chan error
+	down      chan struct{} // closed when the connection drops
+	away      chan struct{} // closed when it can come back
 }
 
 func (f *fake) save() {
@@ -124,9 +126,19 @@ func (f *fake) add(kind model.ThreadType, data model.MessageData) model.ID {
 	return data.MsgID
 }
 
-func (f *fake) Login(_ context.Context, credentials zca.Credentials) (connector.Account, error) {
+func (f *fake) Login(ctx context.Context, credentials zca.Credentials) (connector.Account, error) {
 	if credentials.IMEI != "made-up" {
 		return nil, zca.ErrSessionRefused
+	}
+	f.mu.Lock()
+	away := f.away
+	f.mu.Unlock()
+	if away != nil {
+		select {
+		case <-away:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -154,7 +166,7 @@ func (f *fake) Logout(context.Context) error { return nil }
 func (f *fake) Listen(ctx context.Context, handler func(model.Event)) error {
 	f.mu.Lock()
 	live, kick := make(chan model.Event, 1000), make(chan error, 1)
-	f.live, f.kick = live, kick
+	f.live, f.kick, f.down = live, kick, make(chan struct{})
 	f.mu.Unlock()
 	defer func() {
 		f.mu.Lock()
@@ -167,6 +179,10 @@ func (f *fake) Listen(ctx context.Context, handler func(model.Event)) error {
 		case e := <-live:
 			handler(e)
 		case err := <-kick:
+			var closed *zca.CloseError
+			if errors.As(err, &closed) {
+				handler(&model.Disconnected{Code: closed.Code})
+			}
 			return err
 		case <-ctx.Done():
 			return ctx.Err()
@@ -190,8 +206,13 @@ func (f *fake) RequestOldMessages(_ context.Context, kind model.ThreadType, last
 
 // SyncMessages has a chat with one person, a group, and a chat that Zalo doesn't know.
 func (f *fake) SyncMessages(ctx context.Context, options api.SyncMessagesOptions) (answer api.SyncMessagesResponse, err error) {
+	f.mu.Lock()
+	down := f.down
+	f.mu.Unlock()
 	options.OnProgress(api.SyncProgress{DeviceStatus: api.SyncDeviceWaitingConfirm})
 	select {
+	case <-down:
+		return answer, zca.ErrDisconnected
 	case yes := <-f.agreed:
 		if !yes {
 			return answer, zca.ErrSyncDeclined
@@ -533,6 +554,24 @@ func (f *fake) serve(address string) {
 		}
 		f.kick <- zca.ErrKicked
 	})
+	// The connection drops, and logins wait until it may come back.
+	http.HandleFunc("POST /drop", func(w http.ResponseWriter, _ *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if f.kick == nil {
+			http.Error(w, "not connected", http.StatusConflict)
+			return
+		}
+		f.away = make(chan struct{})
+		close(f.down)
+		f.kick <- &zca.CloseError{Code: 1006}
+	})
+	http.HandleFunc("POST /back", func(http.ResponseWriter, *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		close(f.away)
+		f.away = nil
+	})
 	http.HandleFunc("GET /state", func(w http.ResponseWriter, _ *http.Request) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
@@ -555,7 +594,7 @@ func main() {
 	go f.serve(os.Getenv("FAKE_ADDRESS"))
 	bridge := mxmain.BridgeMain{
 		Name: "testbridge", URL: "https://github.com/panoti/mautrix-zalo", Description: "The bridge with a pretend Zalo.",
-		Version: "0.0.0", Connector: &connector.ZaloConnector{Zalo: f},
+		Version: "0.0.0", Connector: &connector.ZaloConnector{Zalo: f, FirstPause: time.Second},
 	}
 	bridge.InitVersion("unknown", "unknown", "unknown")
 	bridge.Run()

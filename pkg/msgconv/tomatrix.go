@@ -51,8 +51,9 @@ var tags = map[model.TextStyle]string{
 	model.StyleBig: "strong",
 }
 
-// ToMatrix converts a text. userID gives the Matrix ID of a person, or nothing if there is none.
+// ToMatrix converts a text, and Zalo's codes in it to emoji. userID gives the Matrix ID of a person, or nothing if there is none.
 func ToMatrix(text Text, userID func(model.ID) id.UserID) *event.MessageEventContent {
+	text = replaceCodes(text)
 	content := &event.MessageEventContent{MsgType: event.MsgText, Body: text.Text, Mentions: &event.Mentions{}}
 	units := utf16.Encode([]rune(text.Text))
 	type span struct {
@@ -137,6 +138,7 @@ func AddQuote(content *event.MessageEventContent, name, quoted string) {
 	if quoted == "" {
 		return
 	}
+	quoted = WithEmoji(quoted)
 	content.EnsureHasHTML()
 	content.FormattedBody = "<blockquote><strong>" + html.EscapeString(name) + "</strong><br>" +
 		strings.ReplaceAll(html.EscapeString(quoted), "\n", "<br>") + "</blockquote>" + content.FormattedBody

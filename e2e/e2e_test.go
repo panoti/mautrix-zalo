@@ -509,11 +509,47 @@ func TestBridge(t *testing.T) {
 		rooms, err := w.client.JoinedRooms(ctx)
 		return err == nil && !slices.Contains(rooms.JoinedRooms, cuong)
 	})
+	// The connection drops meanwhile. It goes on by itself, and what is new still comes after the old messages.
+	asked := func() int { return len(w.find(admin, bot, "Your phone asks")) }
+	before := asked()
 	w.say(admin, "sync")
+	w.eventually("the question on the phone", func() bool { return asked() == before+1 })
+	w.zalo("POST", "/drop", nil, nil)
+	w.message(admin, bot, "I go on by myself")
+	w.receive(0, "9993", "0", "tin lúc rớt mạng", nil)
+	w.say(admin, "sync")
+	w.message(admin, bot, "being asked already")
+	w.zalo("POST", "/back", nil, nil)
+	w.eventually("the question to come again", func() bool { return asked() == before+2 })
+	time.Sleep(time.Second)
+	if len(w.find("", "", "tin lúc rớt mạng")) != 0 {
+		t.Error("a message from the time without a connection didn't wait for the old ones")
+	}
 	w.zalo("POST", "/phone?say=yes", nil, nil)
 	w.eventually("the chats to come back", func() bool {
 		return len(w.find("", ghost("9993"), "hôm kia hỏi")) == 2 && len(w.find("", "", "nhóm hôm kia")) == 2
 	})
+	again := w.message("", ghost("9993"), "tin lúc rớt mạng").RoomID
+	w.once(again, "hôm kia hỏi")
+	w.once(again, "tin lúc rớt mạng")
+	texts = nil
+	for _, e := range w.find(again, "", "") {
+		texts = append(texts, e.Content.AsMessage().Body)
+	}
+	if again == cuong || texts[0] != "hôm kia hỏi" || texts[len(texts)-1] != "tin lúc rớt mạng" {
+		t.Errorf("after the drop the chat has %q", texts)
+	}
+
+	// Asked for while there is no connection, it starts later.
+	w.zalo("POST", "/drop", nil, nil)
+	w.eventually("the end of the connection", func() bool { return !w.state().Connected })
+	w.say(admin, "sync")
+	w.message(admin, bot, "I ask your phone as soon as it is back")
+	w.zalo("POST", "/back", nil, nil)
+	w.eventually("the phone to be asked later", func() bool { return asked() == before+3 })
+	kept := len(w.find(admin, bot, "2 had messages here already"))
+	w.zalo("POST", "/phone?say=yes", nil, nil)
+	w.eventually("the later sync to end", func() bool { return len(w.find(admin, bot, "2 had messages here already")) == kept+1 })
 
 	// A chat with one person: a room appears, and a text goes both ways.
 	first := w.receive(0, "9991", "0", "chào anh", nil)
@@ -549,6 +585,10 @@ func TestBridge(t *testing.T) {
 	}
 	w.receive(0, "9991", "0", "về chuyện cũ", map[string]any{"quote": map[string]any{"globalMsgId": "5", "ownerId": "9991", "msg": "ngày xưa", "fromD": "An"}})
 	w.message(an, ghost("9991"), "> An: ngày xưa")
+
+	// Zalo's codes for emoji.
+	w.receive(0, "9991", "0", "vui quá :v /-strong", nil)
+	w.message(an, ghost("9991"), "vui quá 😃 👍️")
 
 	// What the owner writes on the phone is theirs here too.
 	w.receive(0, "0", "9991", "từ điện thoại", nil)

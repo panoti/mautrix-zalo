@@ -1,6 +1,7 @@
 package connector
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -41,18 +42,51 @@ var cmdSync = &commands.FullHandler{
 	RequiresLogin: true,
 	Func: func(ce *commands.Event) {
 		client := ce.User.GetDefaultLogin().Client.(*ZaloClient)
-		account, err := client.connected()
-		switch {
-		case client.connector.Config.SyncChats == 0:
-			ce.Reply("This is turned off in the settings of the bridge (`network.sync_chats`).")
-		case err != nil:
-			ce.Reply("There is no connection to Zalo right now.")
-		case !client.startPhoneSync(account):
-			ce.Reply("Your phone is being asked already.")
-		default:
-			ce.Reply("Asking your phone for its latest chats. Keep Zalo open there.")
+		reply, wanted := client.answerSync()
+		ce.Reply("%s", reply)
+		if wanted {
+			client.phone.mu.Lock()
+			client.phone.wanted = true
+			client.phone.mu.Unlock()
+			if client.isUp() {
+				client.syncIfWanted()
+			}
 		}
 	},
+}
+
+// answerSync says what happens after the command, and whether the phone is to be asked: now, or when there is a connection.
+func (c *ZaloClient) answerSync() (reply string, wanted bool) {
+	c.phone.mu.Lock()
+	running := c.phone.running
+	c.phone.mu.Unlock()
+	c.mu.Lock()
+	up, trying, paused := c.link.up && c.account != nil, c.cancel != nil && c.link.over == nil, c.metadata().Paused
+	c.mu.Unlock()
+	switch {
+	case c.connector.Config.SyncChats == 0:
+		return "This is turned off in the settings of the bridge (`network.sync_chats`).", false
+	case running:
+		return "Your phone is being asked already.", false
+	case up:
+		return "Asking your phone for its latest chats. Keep Zalo open there.", true
+	case trying:
+		return "The connection to Zalo is down for a moment. I ask your phone as soon as it is back.", true
+	case paused:
+		return "Zalo Web was opened somewhere else, so I'm not connected. Close it, send `reconnect`, then `sync`.", false
+	}
+	return "I'm not logged in to Zalo. Send `login`, then I ask your phone too.", false
+}
+
+// syncIfWanted asks the phone if somebody wanted that while there was no connection.
+func (c *ZaloClient) syncIfWanted() {
+	c.phone.mu.Lock()
+	wanted := c.phone.wanted
+	c.phone.wanted = false
+	c.phone.mu.Unlock()
+	if account, err := c.connected(); wanted && err == nil {
+		c.startPhoneSync(account)
+	}
 }
 
 // startPhoneSync runs in the background. It returns false if it runs already.
@@ -116,28 +150,71 @@ func (c *ZaloClient) tell(ctx context.Context, text string) {
 	}
 }
 
+const maxDrops = 3 // of the connection, in one sync
+
+// reconnectTimeout is how long a sync waits for the next connection. A variable for the tests.
+var reconnectTimeout = 10 * time.Minute
+
+var errNoConnection = errors.New("no connection")
+
+// askPhone gets the chats. If the connection drops, it goes on with the next one, which has a new account.
+func (c *ZaloClient) askPhone(ctx context.Context, account Account, tell func(string)) (api.SyncMessagesResponse, Account, error) {
+	log := c.login.Log
+	session := &api.SyncSession{}
+	for drops := 1; ; drops++ {
+		number := c.connectionNumber()
+		said := map[api.SyncDeviceStatus]bool{}
+		var last api.SyncProgress
+		answer, err := account.SyncMessages(ctx, api.SyncMessagesOptions{
+			MaxConversations: c.connector.Config.SyncChats,
+			BatchTimeout:     time.Minute,
+			Session:          session,
+			OnProgress: func(p api.SyncProgress) {
+				log.Info().Int("device_status", int(p.DeviceStatus)).Int("chats", p.Conversations).Int("done", p.Done).
+					Int("messages", p.Messages).Msg("Getting chats from the phone")
+				if p.Conversations > 0 {
+					last = p
+				}
+				if said[p.DeviceStatus] {
+					return
+				}
+				said[p.DeviceStatus] = true
+				switch p.DeviceStatus {
+				case api.SyncDeviceIdle:
+					tell("Open Zalo on your phone, it has to send the chats.")
+				case api.SyncDeviceWaitingConfirm:
+					tell("Your phone asks whether to sync its messages. Say yes there.")
+				}
+			},
+		})
+		if !errors.Is(err, zca.ErrDisconnected) && !errors.Is(err, zca.ErrNotListening) {
+			return answer, account, err
+		}
+		log.Warn().Err(err).Int("drops", drops).Int("chats", last.Conversations).Int("done", last.Done).
+			Msg("The connection dropped while getting chats from the phone")
+		if drops == maxDrops {
+			return answer, account, err
+		}
+		if drops == 1 {
+			tell("The connection to Zalo dropped. I go on by myself when it is back.")
+		}
+		waiting, cancel := context.WithTimeoutCause(ctx, reconnectTimeout, errNoConnection)
+		next, err := c.waitConnected(waiting, number)
+		if err != nil && ctx.Err() == nil {
+			err = cmp.Or(context.Cause(waiting), err)
+		}
+		cancel()
+		if err != nil {
+			return answer, account, err
+		}
+		account = next
+	}
+}
+
 // phoneSync gets the chats and opens their rooms. It returns what to say about it.
 func (c *ZaloClient) phoneSync(ctx context.Context, account Account) string {
 	log := c.login.Log
-	said := map[api.SyncDeviceStatus]bool{}
-	answer, err := account.SyncMessages(ctx, api.SyncMessagesOptions{
-		MaxConversations: c.connector.Config.SyncChats,
-		BatchTimeout:     time.Minute,
-		OnProgress: func(p api.SyncProgress) {
-			log.Info().Int("device_status", int(p.DeviceStatus)).Int("chats", p.Conversations).Int("done", p.Done).
-				Int("messages", p.Messages).Msg("Getting chats from the phone")
-			if said[p.DeviceStatus] {
-				return
-			}
-			said[p.DeviceStatus] = true
-			switch p.DeviceStatus {
-			case api.SyncDeviceIdle:
-				c.tell(ctx, "Open Zalo on your phone, it has to send the chats.")
-			case api.SyncDeviceWaitingConfirm:
-				c.tell(ctx, "Your phone asks whether to sync its messages. Say yes there.")
-			}
-		},
-	})
+	answer, account, err := c.askPhone(ctx, account, func(text string) { c.tell(ctx, text) })
 	if err != nil {
 		log.Err(err).Msg("Failed to get chats from the phone")
 		return phoneError(err)
@@ -169,6 +246,14 @@ func phoneError(err error) string {
 		why = "Nobody said yes on your phone in time."
 	case errors.Is(err, zca.ErrSyncNoAnswer):
 		why = "Your phone didn't answer. Open Zalo there."
+	case errors.Is(err, zca.ErrKicked):
+		return "I couldn't get the latest chats, because Zalo Web was opened somewhere else. Close it, send `reconnect`, then `sync`."
+	case errors.Is(err, zca.ErrSessionRefused), errors.Is(err, zca.ErrLoggedOut):
+		return "I couldn't get the latest chats, because the session at Zalo is over. Send `login`, then I ask your phone again."
+	case errors.Is(err, zca.ErrDisconnected), errors.Is(err, zca.ErrNotListening):
+		why = fmt.Sprintf("The connection to Zalo dropped %d times during the sync.", maxDrops)
+	case errors.Is(err, errNoConnection):
+		why = "The connection to Zalo didn't come back in time."
 	default:
 		why = fmt.Sprintf("Failed to get the latest chats from your phone: %v.", err)
 	}

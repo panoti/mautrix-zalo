@@ -14,6 +14,7 @@ Built on [zca-go](https://github.com/panoti/zca-go), the unofficial Zalo Web API
 | | Zalo → Matrix | Matrix → Zalo |
 |---|---|---|
 | Text, styles, mentions, replies | ✔ | ✔ |
+| Zalo's own emoji (`:v`, `/-strong`) | as the closest emoji | ✔ |
 | Photos, GIFs, videos and files, with captions | ✔ | ✔ |
 | Voice messages | ✔ | ✔ |
 | Stickers | ✔ | Zalo's own; others as a photo |
@@ -36,7 +37,7 @@ Zalo has no way to edit a message.
 You need a Matrix homeserver you can register an appservice on. A PostgreSQL database is recommended.
 
 ```sh
-docker run --rm --entrypoint mautrix-zalo ghcr.io/panoti/mautrix-zalo:v0.4.0 -e -c /dev/stdout > config.yaml
+docker run --rm --entrypoint mautrix-zalo ghcr.io/panoti/mautrix-zalo:v0.4.1 -e -c /dev/stdout > config.yaml
 ```
 
 Edit `config.yaml`, set `network.session_key` to the output of `openssl rand -hex 32`, then create the registration
@@ -52,8 +53,9 @@ GOEXPERIMENT=jsonv2 go build -tags goolm ./cmd/mautrix-zalo
 ## Usage
 
 Start a chat with the bridge bot and send `login qr`, then scan the code with the Zalo app. The bridge then asks your phone for
-the latest chats: keep Zalo open there and agree. `sync` does that again later. Other chats appear when their next message
-arrives, or right away with `open <part of a name>`. `start-chat <phone number>` finds someone new. `help` lists every command.
+the latest chats: keep Zalo open there and agree. `sync` does that again later. If the connection drops meanwhile, it goes on
+by itself. Other chats appear when their next message arrives, or right away with `open <part of a name>`. `start-chat <phone
+number>` finds someone new. `help` lists every command.
 
 The sets of stickers installed in Zalo are in your app's picker, which needs double puppeting and
 `bridge.personal_filtering_spaces`. `stickers` lists them, `stickers find <words>` searches Zalo's store, and `stickers add` and

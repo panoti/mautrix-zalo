@@ -43,19 +43,15 @@ type catchUp struct {
 func (c *ZaloClient) handleEvent(ctx context.Context, account Account, e model.Event) {
 	switch e := e.(type) {
 	case *model.Connected:
+		c.setUp(true)
 		c.login.BridgeState.Send(status.BridgeState{StateEvent: status.StateConnected})
 		c.startCatchUp(ctx, account)
 		c.refreshStickers(nil)
-		c.phone.mu.Lock()
-		wanted := c.phone.wanted
-		c.phone.wanted = false
-		c.phone.mu.Unlock()
-		if wanted {
-			c.startPhoneSync(account)
-		}
+		c.syncIfWanted()
 		return
 	case *model.Disconnected:
-		c.login.Log.Info().Int("code", e.Code).Msg("The live connection is down")
+		lasted := c.setUp(false)
+		c.login.Log.Info().Int("code", e.Code).Stringer("lasted", lasted.Round(time.Second)).Msg("The live connection is down")
 		c.login.BridgeState.Send(status.BridgeState{StateEvent: status.StateTransientDisconnect, Error: stateOffline})
 		c.finishCatchUp()
 		return
