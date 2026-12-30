@@ -291,12 +291,13 @@ func (w *world) startBridge() {
 }
 
 // knownRaces are in the framework and do no harm: it sets the type of a sticker while it reports that the sticker has
-// arrived, it reads the name of a new chat for its answer while it sets the name, and two commands at once share what they
-// add to the log.
+// arrived, it reads the name of a new chat for its answer while it sets the name, two commands at once share what they add
+// to the log, and it forgets since when a connection is down while it reads that to plan its notice about it.
 var knownRaces = [][2]string{
 	{"bridgev2.(*Portal).handleMatrixMessage()", "matrix.(*Connector).sendSuccessCheckpoint()"},
 	{"bridgev2.(*Portal).updateName()", "commands.fnResolveIdentifier()"},
 	{"zerolog.(*Logger).UpdateContext()", "commands.(*Processor).handleCommand()"},
+	{"bridgev2.(*BridgeStateQueue).sendNotice()", "bridgev2.(*BridgeStateQueue).waitForTransientDisconnectReconnect()"},
 }
 
 // races fails the test for every other report of the race detector.
