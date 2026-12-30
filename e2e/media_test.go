@@ -203,7 +203,7 @@ func (w *world) media(an id.RoomID) {
 	send(event.MsgAudio, event.EventMessage, "v.ogg", "", "audio/ogg", w.make("v.ogg", "-i", "sine=d=1", "-c:a", "libopus"), func(c *event.MessageEventContent) {
 		c.MSC3245Voice = &event.MSC3245Voice{}
 	})
-	w.eventually("the voice message in Zalo", func() bool { return has(w.calls("voice"), "voice.aac") })
+	w.eventually("the voice message in Zalo", func() bool { return has(w.calls("voice"), "voice.aac") && has(w.calls("uploadVoice"), "voice.aac") })
 	send(event.MsgVideo, event.EventMessage, "m.mp4", "phim", "video/mp4", video, nil)
 	w.eventually("the video in Zalo", func() bool {
 		return has(w.calls("video"), "m.mp4", `"Msg":"phim"`, "preview.jpg", `"Duration":1000`, `"Width":320`, `"Height":200`)

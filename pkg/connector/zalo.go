@@ -27,6 +27,7 @@ type Account interface {
 	RequestOldReactions(ctx context.Context, threadType model.ThreadType, lastMsgID model.ID) error
 	SendMessage(ctx context.Context, content model.MessageContent, threadID model.ID, threadType model.ThreadType) (api.SendMessageResponse, error)
 	UploadAttachment(ctx context.Context, sources []model.AttachmentSource, threadID model.ID, threadType model.ThreadType) ([]api.UploadedAttachment, error)
+	UploadVoice(ctx context.Context, source model.AttachmentSource, threadID model.ID, threadType model.ThreadType) (api.UploadedAttachment, error)
 	SendVoice(ctx context.Context, options api.SendVoiceOptions, threadID model.ID, threadType model.ThreadType) (api.SendMessageResult, error)
 	SendVideo(ctx context.Context, options api.SendVideoOptions, threadID model.ID, threadType model.ThreadType) (api.SendMessageResult, error)
 	AddReaction(ctx context.Context, icon model.ReactionIcon, message model.MessageRef, threadID model.ID, threadType model.ThreadType) ([]model.ID, error)

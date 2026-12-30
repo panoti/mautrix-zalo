@@ -282,6 +282,11 @@ func (f *fake) UploadAttachment(_ context.Context, sources []model.AttachmentSou
 	return results, nil
 }
 
+func (f *fake) UploadVoice(_ context.Context, source model.AttachmentSource, chat model.ID, _ model.ThreadType) (api.UploadedAttachment, error) {
+	f.called("uploadVoice", chat, source.Name)
+	return api.UploadedAttachment{FileName: source.Name, FileURL: f.store(fmt.Sprintf("up-%d-%s", time.Now().UnixNano(), source.Name), source.Data)}, nil
+}
+
 func (f *fake) SendVoice(_ context.Context, options api.SendVoiceOptions, chat model.ID, kind model.ThreadType) (api.SendMessageResult, error) {
 	f.called("voice", chat, options)
 	return f.own(kind, chat, "chat.voice", map[string]any{"href": options.VoiceURL, "params": `{"duration":1000}`}), nil

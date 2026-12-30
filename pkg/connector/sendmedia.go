@@ -191,8 +191,10 @@ func (c *ZaloClient) sendVoice(ctx context.Context, o *outgoing) (model.ID, erro
 	if err != nil {
 		return "", fmt.Errorf("%w: %w", errAsFile, err)
 	}
-	file, err := o.upload(ctx, "voice.aac", voice)
+	// Not as any other file: Zalo's apps play only what comes from its server for voice messages.
+	file, err := o.account.UploadVoice(ctx, model.AttachmentSource{Name: "voice.aac", Data: voice}, o.chat, o.kind)
 	if err != nil {
+		zerolog.Ctx(ctx).Err(err).Int("size", len(voice)).Msg("An upload of a voice message to Zalo failed")
 		return "", err
 	}
 	sent, err := o.account.SendVoice(ctx, api.SendVoiceOptions{VoiceURL: file.FileURL}, o.chat, o.kind)
