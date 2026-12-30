@@ -24,8 +24,21 @@ type Account interface {
 	Listen(ctx context.Context, handler func(model.Event)) error
 	RequestOldMessages(ctx context.Context, threadType model.ThreadType, lastMsgID model.ID) error
 	SyncMessages(ctx context.Context, options api.SyncMessagesOptions) (api.SyncMessagesResponse, error)
+	RequestOldReactions(ctx context.Context, threadType model.ThreadType, lastMsgID model.ID) error
 	SendMessage(ctx context.Context, content model.MessageContent, threadID model.ID, threadType model.ThreadType) (api.SendMessageResponse, error)
+	UploadAttachment(ctx context.Context, sources []model.AttachmentSource, threadID model.ID, threadType model.ThreadType) ([]api.UploadedAttachment, error)
+	SendVoice(ctx context.Context, options api.SendVoiceOptions, threadID model.ID, threadType model.ThreadType) (api.SendMessageResult, error)
+	SendVideo(ctx context.Context, options api.SendVideoOptions, threadID model.ID, threadType model.ThreadType) (api.SendMessageResult, error)
+	AddReaction(ctx context.Context, icon model.ReactionIcon, message model.MessageRef, threadID model.ID, threadType model.ThreadType) ([]model.ID, error)
+	Undo(ctx context.Context, message model.MessageRef, threadID model.ID, threadType model.ThreadType) error
+	DeleteMessage(ctx context.Context, message model.MessageRef, onlyMe bool, threadID model.ID, threadType model.ThreadType) error
+	SendSeenEvent(ctx context.Context, messages []model.MessageRef, threadType model.ThreadType) error
+	SendTypingEvent(ctx context.Context, threadID model.ID, threadType model.ThreadType, destType model.DestType) error
+	ChangeGroupName(ctx context.Context, name string, groupID model.ID) error
+	ChangeGroupAvatar(ctx context.Context, source model.AttachmentSource, groupID model.ID) error
 
+	GetStickersDetail(ctx context.Context, stickerIDs ...int) ([]model.StickerDetail, error)
+	FindUser(ctx context.Context, phoneNumber string, avatarSize model.AvatarSize) (model.UserBasic, error)
 	GetAllFriends(ctx context.Context, options api.GetAllFriendsOptions) ([]model.User, error)
 	GetAllGroups(ctx context.Context) (api.GetAllGroupsResponse, error)
 	GetGroupInfo(ctx context.Context, groupIDs ...model.ID) (api.GroupInfoResponse, error)

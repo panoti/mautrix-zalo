@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/panoti/mautrix-zalo/pkg/msgconv"
 	"github.com/panoti/zca-go/model"
 	"github.com/rs/zerolog"
 	"maunium.net/go/mautrix/bridgev2"
@@ -31,6 +32,7 @@ type catchUp struct {
 	mu      sync.Mutex
 	pending map[model.ThreadType]bool
 	asked   map[model.ThreadType]model.ID
+	first   map[model.ThreadType]model.ID // where each of them began
 	pages   int
 	held    []model.Event
 	timer   *time.Timer
@@ -78,6 +80,7 @@ func (c *ZaloClient) startCatchUp(ctx context.Context, account Account) {
 	c.catchUp.round++
 	c.catchUp.pages = 0
 	c.catchUp.pending, c.catchUp.asked = map[model.ThreadType]bool{}, map[model.ThreadType]model.ID{}
+	c.catchUp.first = map[model.ThreadType]model.ID{}
 	for _, kind := range []model.ThreadType{model.ThreadUser, model.ThreadGroup} {
 		last, err := c.lastKnown(ctx, kind)
 		if err != nil {
@@ -87,7 +90,7 @@ func (c *ZaloClient) startCatchUp(ctx context.Context, account Account) {
 			c.login.Log.Err(err).Msg("Failed to ask for missed messages")
 			continue
 		}
-		c.catchUp.pending[kind], c.catchUp.asked[kind] = true, last
+		c.catchUp.pending[kind], c.catchUp.asked[kind], c.catchUp.first[kind] = true, last, last
 	}
 	round := c.catchUp.round
 	c.catchUp.timer = time.AfterFunc(catchUpTimeout, func() {
@@ -156,6 +159,11 @@ func (c *ZaloClient) oldMessages(ctx context.Context, account Account, old *mode
 		c.login.Log.Err(err).Msg("Failed to ask for more missed messages")
 	}
 	delete(c.catchUp.pending, old.Type)
+	if first := c.catchUp.first[old.Type]; first != "" {
+		if err := account.RequestOldReactions(ctx, old.Type, first); err != nil {
+			c.login.Log.Err(err).Msg("Failed to ask for missed reactions")
+		}
+	}
 	if len(c.catchUp.pending) == 0 {
 		c.release()
 	}
@@ -197,6 +205,9 @@ func (c *ZaloClient) lastKnown(ctx context.Context, kind model.ThreadType) (mode
 func (c *ZaloClient) queue(e model.Event) {
 	switch e := e.(type) {
 	case *model.Message:
+		if text, isText := msgconv.ReadText(e.Data); isText && e.IsSelf && c.echoes.seen(echoOfText(e.Type, e.ThreadID, text.Text)) {
+			return // the words of a file, which are in Matrix along with it
+		}
 		if !c.waitForPhone(e) {
 			c.queueMessage(e)
 		}
@@ -212,6 +223,21 @@ func (c *ZaloClient) queue(e model.Event) {
 			EventMeta:     c.existing(bridgev2.RemoteEventMessageRemove, kind, e.ThreadID, e.Data.UIDFrom, e.Data.TS.Time()),
 			TargetMessage: cmp.Or(c.knownMessage(c.connector.Bridge.BackgroundCtx, e.Target.GlobalMsgID, e.Target.CliMsgID), networkid.MessageID(e.Target.GlobalMsgID)),
 		})
+	case *model.Reaction:
+		c.queueReaction(e)
+	case *model.OldReactions:
+		for _, reaction := range e.Reactions {
+			c.queueReaction(reaction)
+		}
+	case *model.DeliveredMessages:
+		for _, delivered := range e.Messages {
+			if delivered.Type == model.ThreadUser && delivered.Data.Seen == 1 && delivered.ThreadID != "" {
+				c.send(&simplevent.Receipt{
+					EventMeta:  c.existing(bridgev2.RemoteEventReadReceipt, delivered.Type, delivered.ThreadID, delivered.ThreadID, time.Time{}),
+					LastTarget: networkid.MessageID(delivered.Data.MsgID),
+				})
+			}
+		}
 	case *model.Typing:
 		c.send(&simplevent.Typing{
 			EventMeta: c.existing(bridgev2.RemoteEventTyping, e.Type, e.ThreadID, e.Data.UID, time.Time{}),

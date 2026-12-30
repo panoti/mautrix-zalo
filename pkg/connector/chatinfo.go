@@ -5,18 +5,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
-	"net/http"
 	"net/url"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/panoti/zca-go/api"
 	"github.com/panoti/zca-go/model"
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/database"
 	"maunium.net/go/mautrix/bridgev2/networkid"
+	"maunium.net/go/mautrix/event"
 )
 
 type person struct{ name, avatar string }
@@ -151,10 +149,10 @@ func (c *ZaloClient) groupChat(ctx context.Context, account Account, group api.G
 		c.login.Log.Err(err).Msg("Failed to get the names of a group's members")
 	}
 	members := bridgev2.ChatMemberMap{}
-	members.Set(bridgev2.ChatMember{EventSender: c.sender(c.ownID())})
+	members.Set(bridgev2.ChatMember{EventSender: c.sender(c.ownID()), PowerLevel: powerLevel(group, c.ownID())})
 	var names []string
 	for _, id := range ids {
-		member := bridgev2.ChatMember{EventSender: c.sender(id)}
+		member := bridgev2.ChatMember{EventSender: c.sender(id), PowerLevel: powerLevel(group, id)}
 		if profile, ok := profiles[id]; ok {
 			member.UserInfo = profile.info()
 			names = append(names, profile.name)
@@ -166,6 +164,11 @@ func (c *ZaloClient) groupChat(ctx context.Context, account Account, group api.G
 		name = strings.Join(names[:min(len(names), 3)], ", ")
 	}
 	kind := database.RoomTypeDefault
+	// Whether everyone may change the name and the picture is a setting of the group.
+	change := 0
+	if group.Setting.BlockName != 0 {
+		change = deputyLevel
+	}
 	return &bridgev2.ChatInfo{
 		Name:   &name,
 		Topic:  &group.Desc,
@@ -173,14 +176,27 @@ func (c *ZaloClient) groupChat(ctx context.Context, account Account, group api.G
 		Type:   &kind,
 		Members: &bridgev2.ChatMemberList{
 			IsFull: total == len(ids)+1, TotalMemberCount: total, MemberMap: members, ExcludeChangesFromTimeline: true,
+			PowerLevels: &bridgev2.PowerLevelOverrides{Events: map[event.Type]int{event.StateRoomName: change, event.StateRoomAvatar: change}},
 		},
 		CanBackfill: true,
 	}
 }
 
-const maxAvatar = 10 << 20
+const (
+	creatorLevel = 95
+	deputyLevel  = 50 // Matrix lets these delete the messages of others
+)
 
-var avatarHTTP = &http.Client{Timeout: 30 * time.Second}
+// powerLevel is what someone may do in a group.
+func powerLevel(group api.GroupInfoEntry, id model.ID) *int {
+	level := 0
+	if id == group.CreatorID {
+		level = creatorLevel
+	} else if slices.Contains(group.AdminIDs, id) {
+		level = deputyLevel
+	}
+	return &level
+}
 
 // avatar describes a picture by its address. It returns nil, for "no change", if there is none.
 func avatar(address string) *bridgev2.Avatar {
@@ -192,22 +208,7 @@ func avatar(address string) *bridgev2.Avatar {
 		// Without the query, which can change while the picture stays the same.
 		ID: networkid.AvatarID(parsed.Host + parsed.Path),
 		Get: func(ctx context.Context) ([]byte, error) {
-			request, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
-			if err != nil {
-				return nil, err
-			}
-			answer, err := avatarHTTP.Do(request)
-			if err != nil {
-				return nil, err
-			}
-			defer answer.Body.Close()
-			if answer.StatusCode != http.StatusOK {
-				return nil, fmt.Errorf("HTTP status %d for a picture", answer.StatusCode)
-			}
-			data, err := io.ReadAll(io.LimitReader(answer.Body, maxAvatar+1))
-			if err == nil && len(data) > maxAvatar {
-				err = errors.New("the picture is too big")
-			}
+			data, _, err := fetch(ctx, address, maxPicture)
 			return data, err
 		},
 	}

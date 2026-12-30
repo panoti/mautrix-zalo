@@ -69,7 +69,7 @@ func TestDescribe(t *testing.T) {
 		{"chat.voice", `{"href":"javascript:x"}`, "m.text", "🎤 Voice message"},
 		{"chat.recommended", `{"action":"recommened.link","title":"xem https://example.com","href":"https://example.com"}`, "m.text", "xem https://example.com"},
 		{"chat.link", `{"title":"xem","href":"https://example.com"}`, "m.text", "xem\nhttps://example.com"},
-		{"chat.recommended", `{"action":"recommened.user","title":"An"}`, "m.text", "👤 Contact\nAn"},
+		{"chat.recommended", `{"action":"recommened.user","title":"An","description":"{\"phone\":\"0900000001\"}"}`, "m.text", "👤 Contact: An\n0900000001"},
 		{"chat.ecard", `{"title":"","description":"Hai bạn đã kết bạn"}`, "m.notice", "Hai bạn đã kết bạn"},
 		{"phone.35", `{"title":"Đổi hình nền"}`, "m.notice", "Đổi hình nền"},
 		{"phone.15", `{"title":"Cảnh báo","description":"Đăng nhập mới","href":"https://example.com/x"}`, "m.notice", "Cảnh báo\nĐăng nhập mới\nhttps://example.com/x"},

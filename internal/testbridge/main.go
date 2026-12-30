@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"slices"
@@ -29,7 +30,7 @@ const (
 	oldGroup = model.ID("9998")
 )
 
-var people = map[model.ID]string{own: "Chủ", "9991": "An", "9992": "Đường Bình", old: "Cường", cloud: "My Documents"}
+var people = map[model.ID]string{own: "Chủ", "9991": "An", "9992": "Đường Bình", "9994": "Dung", old: "Cường", cloud: "My Documents"}
 
 var groups = map[model.ID]string{group: "Nhóm thử", oldGroup: "Nhóm cũ"}
 
@@ -44,18 +45,34 @@ type sent struct {
 	Kind    model.ThreadType
 }
 
+// call is something the bridge asked for that isn't a message with SendMessage.
+type call struct {
+	Name string
+	Chat model.ID
+	Args any
+}
+
+type reaction struct {
+	Kind model.ThreadType
+	Data model.ReactionData
+}
+
 // fake is Zalo. Its messages are in a file, so that they survive a restart of the bridge.
 type fake struct {
 	mu       sync.Mutex
 	path     string
 	Messages []stored
 	LastID   int
-	sent     []sent
-	logins   int
-	scanned  chan struct{}
-	agreed   chan bool // what the owner says on the phone
-	live     chan model.Event
-	kick     chan error
+	// Reactions are asked for after a break, like messages.
+	Reactions []reaction
+	sent      []sent
+	calls     []call
+	files     map[string][]byte
+	logins    int
+	scanned   chan struct{}
+	agreed    chan bool // what the owner says on the phone
+	live      chan model.Event
+	kick      chan error
 }
 
 func (f *fake) save() {
@@ -201,6 +218,131 @@ func (f *fake) SyncMessages(ctx context.Context, options api.SyncMessagesOptions
 	return answer, nil
 }
 
+func (f *fake) called(name string, chat model.ID, args any) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, call{name, chat, args})
+}
+
+func (f *fake) store(name string, data []byte) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.files[name] = data
+	return "http://" + os.Getenv("FAKE_ADDRESS") + "/file/" + name
+}
+
+func object(value any) model.Content {
+	data, err := json.Marshal(value)
+	if err != nil {
+		panic(err)
+	}
+	return model.Content{Object: data}
+}
+
+func (f *fake) own(kind model.ThreadType, chat model.ID, msgType string, content any) api.SendMessageResult {
+	return api.SendMessageResult{MsgID: f.add(kind, model.MessageData{UIDFrom: "0", IDTo: chat, MsgType: msgType, Content: object(content)})}
+}
+
+func (f *fake) UploadAttachment(_ context.Context, sources []model.AttachmentSource, chat model.ID, _ model.ThreadType) (results []api.UploadedAttachment, err error) {
+	for _, source := range sources {
+		f.called("upload", chat, source.Name)
+		address := f.store(fmt.Sprintf("up-%d-%s", time.Now().UnixNano(), source.Name), source.Data)
+		results = append(results, api.UploadedAttachment{FileName: source.Name, NormalURL: address, FileURL: address})
+	}
+	return results, nil
+}
+
+func (f *fake) SendVoice(_ context.Context, options api.SendVoiceOptions, chat model.ID, kind model.ThreadType) (api.SendMessageResult, error) {
+	f.called("voice", chat, options)
+	return f.own(kind, chat, "chat.voice", map[string]any{"href": options.VoiceURL, "params": `{"duration":1000}`}), nil
+}
+
+func (f *fake) SendVideo(_ context.Context, options api.SendVideoOptions, chat model.ID, kind model.ThreadType) (api.SendMessageResult, error) {
+	f.called("video", chat, options)
+	return f.own(kind, chat, "chat.video.msg", map[string]any{"href": options.VideoURL, "thumb": options.ThumbnailURL, "title": options.Msg}), nil
+}
+
+func (f *fake) react(kind model.ThreadType, data model.ReactionData) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.Reactions = append(f.Reactions, reaction{kind, data})
+	f.save()
+	if f.live != nil {
+		f.live <- model.NewReaction(own, data, kind == model.ThreadGroup)
+	}
+}
+
+func (f *fake) AddReaction(_ context.Context, icon model.ReactionIcon, message model.MessageRef, chat model.ID, kind model.ThreadType) ([]model.ID, error) {
+	f.called("react", chat, map[string]any{"icon": icon, "message": message})
+	f.react(kind, model.ReactionData{UIDFrom: "0", IDTo: chat, Content: model.ReactionContent{
+		RIcon: string(icon), RType: model.Int(icon.Type()), RMsg: []model.ReactionTarget{{GMsgID: message.MsgID, CMsgID: message.CliMsgID}},
+	}})
+	return []model.ID{"1"}, nil
+}
+
+func (f *fake) RequestOldReactions(_ context.Context, kind model.ThreadType, last model.ID) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	old := &model.OldReactions{IsGroup: kind == model.ThreadGroup}
+	after, _ := strconv.Atoi(string(last))
+	for _, r := range f.Reactions {
+		if id, _ := strconv.Atoi(string(r.Data.Content.RMsg[0].GMsgID)); r.Kind == kind && id > after {
+			old.Reactions = append(old.Reactions, model.NewReaction(own, r.Data, old.IsGroup))
+		}
+	}
+	f.live <- old
+	return nil
+}
+
+func (f *fake) Undo(_ context.Context, message model.MessageRef, chat model.ID, kind model.ThreadType) error {
+	f.called("undo", chat, message)
+	f.own(kind, chat, "chat.undo", map[string]any{"globalMsgId": message.MsgID, "cliMsgId": message.CliMsgID, "deleteMsg": 1})
+	return nil
+}
+
+func (f *fake) DeleteMessage(_ context.Context, message model.MessageRef, _ bool, chat model.ID, _ model.ThreadType) error {
+	f.called("delete", chat, message)
+	return nil
+}
+
+func (f *fake) SendSeenEvent(_ context.Context, messages []model.MessageRef, _ model.ThreadType) error {
+	f.called("seen", messages[0].UIDFrom, messages)
+	return nil
+}
+
+func (f *fake) SendTypingEvent(_ context.Context, chat model.ID, _ model.ThreadType, _ model.DestType) error {
+	f.called("typing", chat, nil)
+	return nil
+}
+
+func (f *fake) ChangeGroupName(_ context.Context, name string, chat model.ID) error {
+	f.called("name", chat, name)
+	return nil
+}
+
+func (f *fake) ChangeGroupAvatar(_ context.Context, source model.AttachmentSource, chat model.ID) error {
+	f.called("avatar", chat, source.Name)
+	return nil
+}
+
+func (f *fake) GetStickersDetail(_ context.Context, ids ...int) (stickers []model.StickerDetail, err error) {
+	base := "http://" + os.Getenv("FAKE_ADDRESS") + "/file/"
+	for _, id := range ids {
+		f.called("sticker", "", id)
+		stickers = append(stickers, model.StickerDetail{
+			ID: model.Int(id), Text: "vui", StickerURL: base + "still.png", StickerSpriteURL: base + "sprite.png", TotalFrames: 2, Duration: 100,
+		})
+	}
+	return stickers, nil
+}
+
+func (f *fake) FindUser(_ context.Context, phone string, _ model.AvatarSize) (model.UserBasic, error) {
+	if phone != "0900000001" {
+		return model.UserBasic{}, nil
+	}
+	return model.UserBasic{UID: "9994", DisplayName: people["9994"]}, nil
+}
+
 func (f *fake) SendMessage(_ context.Context, content model.MessageContent, chat model.ID, kind model.ThreadType) (api.SendMessageResponse, error) {
 	if content.Msg == "refuse" {
 		return api.SendMessageResponse{}, &zca.APIError{Code: 114, Message: "made-up refusal"}
@@ -208,6 +350,17 @@ func (f *fake) SendMessage(_ context.Context, content model.MessageContent, chat
 	f.mu.Lock()
 	f.sent = append(f.sent, sent{content, chat, kind})
 	f.mu.Unlock()
+	if len(content.Attachments) > 0 {
+		var answer api.SendMessageResponse
+		for _, file := range content.Attachments {
+			msgType := "share.file"
+			if mime := http.DetectContentType(file.Data); len(mime) > 6 && mime[:6] == "image/" {
+				msgType = "chat.photo"
+			}
+			answer.Attachments = append(answer.Attachments, f.own(kind, chat, msgType, map[string]any{"title": content.Msg, "href": "https://example.com/" + file.Name}))
+		}
+		return answer, nil
+	}
 	// The copy comes before the answer, as it sometimes does.
 	id := f.add(kind, model.MessageData{UIDFrom: "0", IDTo: chat, Content: model.Content{Text: content.Msg}})
 	time.Sleep(200 * time.Millisecond)
@@ -227,7 +380,7 @@ func (f *fake) GetGroupInfo(_ context.Context, ids ...model.ID) (api.GroupInfoRe
 	for _, id := range ids {
 		if name := groups[id]; name != "" {
 			answer.GridInfoMap[id] = api.GroupInfoEntry{
-				GroupInfo:  model.GroupInfo{GroupID: id, Name: name, TotalMember: 3},
+				GroupInfo:  model.GroupInfo{GroupID: id, Name: name, TotalMember: 3, CreatorID: own, AdminIDs: []model.ID{"9991"}},
 				MemVerList: []string{"9990_1", "9991_1", "9992_1"},
 			}
 		}
@@ -289,6 +442,27 @@ func (f *fake) serve(address string) {
 		}
 		reply(w, f.add(m.Kind, m.Data))
 	})
+	http.HandleFunc("POST /reaction", func(_ http.ResponseWriter, r *http.Request) {
+		var data reaction
+		if err := json.NewDecoder(r.Body).Decode(&data); err != nil {
+			panic(err)
+		}
+		f.react(data.Kind, data.Data)
+	})
+	http.HandleFunc("PUT /file/{name}", func(_ http.ResponseWriter, r *http.Request) {
+		data, _ := io.ReadAll(r.Body)
+		f.store(r.PathValue("name"), data)
+	})
+	http.HandleFunc("GET /file/{name}", func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		data, ok := f.files[r.PathValue("name")]
+		f.mu.Unlock()
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write(data)
+	})
 	http.HandleFunc("POST /kick", func(w http.ResponseWriter, _ *http.Request) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
@@ -301,7 +475,7 @@ func (f *fake) serve(address string) {
 	http.HandleFunc("GET /state", func(w http.ResponseWriter, _ *http.Request) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
-		reply(w, map[string]any{"sent": f.sent, "logins": f.logins, "connected": f.live != nil})
+		reply(w, map[string]any{"sent": f.sent, "calls": f.calls, "logins": f.logins, "connected": f.live != nil})
 	})
 	if err := http.ListenAndServe(address, nil); !errors.Is(err, http.ErrServerClosed) {
 		fmt.Fprintln(os.Stderr, "testbridge:", err)
@@ -310,12 +484,13 @@ func (f *fake) serve(address string) {
 }
 
 func main() {
-	f := &fake{path: os.Getenv("FAKE_STATE"), LastID: 1000, scanned: make(chan struct{}, 1), agreed: make(chan bool, 1)}
+	f := &fake{path: os.Getenv("FAKE_STATE"), LastID: 1000, files: map[string][]byte{}, scanned: make(chan struct{}, 1), agreed: make(chan bool, 1)}
 	if data, err := os.ReadFile(f.path); err == nil {
 		if err := json.Unmarshal(data, f); err != nil {
 			panic(err)
 		}
 	}
+	connector.HTTP = http.DefaultClient // the real one doesn't come here: no https, no public address
 	go f.serve(os.Getenv("FAKE_ADDRESS"))
 	bridge := mxmain.BridgeMain{
 		Name: "testbridge", URL: "https://github.com/panoti/mautrix-zalo", Description: "The bridge with a pretend Zalo.",

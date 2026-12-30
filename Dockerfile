@@ -11,7 +11,7 @@ RUN CGO_ENABLED=1 GOEXPERIMENT=jsonv2 go build -trimpath -tags goolm \
     -o /mautrix-zalo ./cmd/mautrix-zalo
 
 FROM alpine:3.24
-RUN apk add --no-cache ca-certificates tzdata
+RUN apk add --no-cache ca-certificates ffmpeg tzdata
 COPY --from=build /mautrix-zalo /usr/bin/mautrix-zalo
 USER 1337:1337
 ENTRYPOINT ["/usr/bin/mautrix-zalo", "--no-update", "-c", "/config.yaml"]

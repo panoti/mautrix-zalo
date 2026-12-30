@@ -211,7 +211,11 @@ func (w *world) zalo(method, path string, body, answer any) {
 type state struct {
 	Sent []struct {
 		Content struct {
-			Msg    string `json:"msg"`
+			Msg         string `json:"msg"`
+			Attachments []struct {
+				Name string
+				Data []byte
+			} `json:"attachments"`
 			Styles []struct {
 				Start, Len int
 				St         string
@@ -230,6 +234,10 @@ type state struct {
 		Chat string
 		Kind int
 	} `json:"sent"`
+	Calls []struct {
+		Name, Chat string
+		Args       json.RawMessage
+	} `json:"calls"`
 	Logins    int  `json:"logins"`
 	Connected bool `json:"connected"`
 }
@@ -553,6 +561,9 @@ func TestBridge(t *testing.T) {
 	w.say(an, "refuse")
 	w.eventually("the refusal", func() bool { return len(w.find(an, bot, "made-up refusal")) == 1 })
 
+	w.media(an)
+	w.actions(an, groupRoom)
+
 	// A recall.
 	wrong := w.receive(0, "9991", "0", "gửi nhầm", nil)
 	taken := w.message(an, ghost("9991"), "gửi nhầm").ID
@@ -599,6 +610,16 @@ func TestBridge(t *testing.T) {
 	w.stopBridge()
 	w.startBridge()
 	w.eventually("the connection after a restart", func() bool { s := w.state(); return s.Connected && s.Logins == 1 })
+
+	// A chat with someone new, by phone number.
+	w.say(admin, "start-chat 0900 000 001")
+	w.eventually("the room of a new person", func() bool {
+		return w.any(func(e *event.Event) bool {
+			return e.Type == event.StateMember && e.GetStateKey() == string(ghost("9994")) && e.Content.AsMember().Membership == event.MembershipJoin
+		}) != nil
+	})
+	w.say(admin, "start-chat 0900 000 002")
+	w.message(admin, bot, "Zalo finds nobody")
 
 	// Open a chat by name, with accents left out.
 	w.say(admin, "open duong")

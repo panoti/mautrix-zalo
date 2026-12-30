@@ -17,23 +17,53 @@ import (
 	"maunium.net/go/mautrix/id"
 )
 
-// GetCapabilities tells the apps what can be sent to a chat.
+func files(level event.CapabilitySupportLevel, maxSize int64, caption event.CapabilitySupportLevel, types ...string) *event.FileFeatures {
+	features := &event.FileFeatures{MimeTypes: map[string]event.CapabilitySupportLevel{}, Caption: caption, MaxSize: maxSize}
+	for _, each := range types {
+		features.MimeTypes[each] = level
+	}
+	return features
+}
+
+// GetCapabilities tells the apps what can be sent to a chat. Change the ID with every change here.
 func (c *ZaloClient) GetCapabilities(_ context.Context, portal *bridgev2.Portal) *event.RoomFeatures {
+	const full, partial = event.CapLevelFullySupported, event.CapLevelPartialSupport
+	size := c.maxFile()
+	pictures := files(full, size, full, "image/jpeg", "image/png", "image/webp", "image/gif")
+	pictures.MimeTypes["image/*"] = partial
+	videos := files(full, size, full, "video/mp4", "video/quicktime")
+	videos.MimeTypes["video/*"] = partial // as a file
 	features := &event.RoomFeatures{
-		ID: "com.github.panoti.zalo.capabilities.1",
+		ID: fmt.Sprintf("com.github.panoti.zalo.capabilities.2+%d", size>>20),
 		Formatting: event.FormattingFeatureMap{
-			event.FmtBold: event.CapLevelFullySupported, event.FmtItalic: event.CapLevelFullySupported,
-			event.FmtUnderline: event.CapLevelFullySupported, event.FmtStrikethrough: event.CapLevelFullySupported,
-			event.FmtBlockquote: event.CapLevelPartialSupport, event.FmtInlineLink: event.CapLevelPartialSupport,
-			event.FmtUnorderedList: event.CapLevelPartialSupport, event.FmtOrderedList: event.CapLevelPartialSupport,
+			event.FmtBold: full, event.FmtItalic: full, event.FmtUnderline: full, event.FmtStrikethrough: full,
+			event.FmtBlockquote: partial, event.FmtInlineLink: partial, event.FmtUnorderedList: partial, event.FmtOrderedList: partial,
 		},
-		Reply: event.CapLevelFullySupported,
-		Edit:  event.CapLevelRejected,
+		File: event.FileFeatureMap{
+			event.MsgImage:      pictures,
+			event.MsgVideo:      videos,
+			event.MsgAudio:      files(full, size, partial, "*/*"),
+			event.MsgFile:       files(full, size, partial, "*/*"),
+			event.CapMsgVoice:   files(full, size, partial, "*/*"),
+			event.CapMsgGIF:     videos,
+			event.CapMsgSticker: files(partial, size, full, "*/*"),
+		},
+		LocationMessage:     partial,
+		Reply:               full,
+		Edit:                event.CapLevelRejected,
+		Delete:              full,
+		Reaction:            full,
+		AllowedReactions:    msgconv.Reactions(),
+		ReadReceipts:        c.connector.Config.SendSeen,
+		TypingNotifications: true,
 	}
 	if kind, _, _ := parsePortalID(portal.ID); kind == model.ThreadGroup {
 		features.ID += "+group"
-		features.Formatting[event.FmtUserLink] = event.CapLevelFullySupported
-		features.Formatting[event.FmtAtRoomMention] = event.CapLevelFullySupported
+		features.Formatting[event.FmtUserLink] = full
+		features.Formatting[event.FmtAtRoomMention] = full
+		features.State = event.StateFeatureMap{
+			event.StateRoomName.Type: {Level: full}, event.StateRoomAvatar.Type: {Level: full},
+		}
 	}
 	return features
 }
@@ -43,51 +73,77 @@ const sendPause = 300 * time.Millisecond
 
 // HandleMatrixMessage sends a message to Zalo.
 func (c *ZaloClient) HandleMatrixMessage(ctx context.Context, msg *bridgev2.MatrixMessage) (*bridgev2.MatrixMessageResponse, error) {
-	switch msg.Content.MsgType {
-	case event.MsgText, event.MsgNotice, event.MsgEmote:
-	default:
-		return nil, bridgev2.WrapErrorInStatus(errors.New("only texts can be sent to Zalo so far")).
-			WithIsCertain(true).WithSendNotice(true).WithErrorAsMessage().WithErrorReason(event.MessageStatusUnsupported)
-	}
-	kind, chat, ok := parsePortalID(msg.Portal.ID)
-	if !ok {
-		return nil, fmt.Errorf("not a Zalo chat: %s", msg.Portal.ID)
-	}
-	account, err := c.connected()
+	kind, chat, account, err := c.reach(msg.Portal)
 	if err != nil {
 		return nil, err
 	}
-	text := c.toZalo(ctx, msg.Content)
-	content := model.MessageContent{Msg: text.Text, Styles: text.Styles}
-	if kind == model.ThreadGroup {
-		content.Mentions = text.Mentions
-	}
-	if msg.ReplyTo != nil {
-		content.Quote, err = c.quote(ctx, msg.Portal, msg.ReplyTo)
-		if err != nil {
-			// The words matter more than what they answer.
-			c.login.Log.Err(err).Msg("Sending a reply without its quote")
+	var send func() (model.ID, error)
+	switch msg.Content.MsgType {
+	case event.MsgText, event.MsgNotice, event.MsgEmote, event.MsgLocation:
+		var content model.MessageContent
+		if msg.Content.MsgType == event.MsgLocation {
+			content.Msg = placeText(msg.Content)
+		} else {
+			text := c.toZalo(ctx, msg.Content)
+			content.Msg, content.Styles = text.Text, text.Styles
+			if kind == model.ThreadGroup {
+				content.Mentions = text.Mentions
+			}
 		}
+		if msg.ReplyTo != nil {
+			content.Quote, err = c.quote(ctx, msg.Portal, msg.ReplyTo)
+			if err != nil {
+				// The words matter more than what they answer.
+				c.login.Log.Err(err).Msg("Sending a reply without its quote")
+			}
+		}
+		send = func() (model.ID, error) {
+			answer, err := account.SendMessage(ctx, content, chat, kind)
+			if err != nil || answer.Message == nil {
+				return "", err
+			}
+			return answer.Message.MsgID, nil
+		}
+	case event.MsgImage, event.MsgVideo, event.MsgAudio, event.MsgFile, event.CapMsgSticker:
+		send = func() (model.ID, error) { return c.sendMedia(ctx, account, msg.Content, chat, kind) }
+	default:
+		return nil, bridgev2.WrapErrorInStatus(fmt.Errorf("Zalo has nothing like %s", msg.Content.MsgType)).
+			WithIsCertain(true).WithSendNotice(true).WithErrorAsMessage().WithErrorReason(event.MessageStatusUnsupported)
 	}
 
 	c.sending.Lock()
 	defer c.sending.Unlock()
-	answer, err := account.SendMessage(ctx, content, chat, kind)
+	sent, err := send()
 	time.Sleep(sendPause)
 	if err != nil {
-		status := bridgev2.WrapErrorInStatus(err).WithSendNotice(true).WithErrorAsMessage()
-		if _, refused := errors.AsType[*zca.APIError](err); refused {
-			status = status.WithIsCertain(true).WithStatus(event.MessageStatusFail)
-		}
-		return nil, status
+		return nil, sendError(err)
 	}
-	if answer.Message == nil || answer.Message.MsgID == "" {
+	if sent == "" {
 		return nil, errors.New("Zalo didn't say whether it sent the message")
 	}
 	return &bridgev2.MatrixMessageResponse{DB: &database.Message{
-		ID: networkid.MessageID(answer.Message.MsgID), SenderID: networkid.UserID(c.login.ID), Timestamp: time.Now(),
+		ID: networkid.MessageID(sent), SenderID: networkid.UserID(c.login.ID), Timestamp: time.Now(),
 		Metadata: &MessageMetadata{},
 	}}, nil
+}
+
+// sendError makes the bot tell what went wrong.
+func sendError(err error) error {
+	status := bridgev2.WrapErrorInStatus(err).WithSendNotice(true).WithErrorAsMessage()
+	if _, refused := errors.AsType[*zca.APIError](err); refused {
+		status = status.WithIsCertain(true).WithStatus(event.MessageStatusFail)
+	}
+	return status
+}
+
+// placeText is a link to a map: Zalo has no call to send a place.
+func placeText(content *event.MessageEventContent) string {
+	where, _, _ := strings.Cut(strings.TrimPrefix(content.GeoURI, "geo:"), ";")
+	words := "📍 " + strings.TrimSpace(content.Body)
+	if strings.Contains(content.Body, "geo:") || strings.TrimSpace(content.Body) == "" {
+		words = "📍" // apps without a name for the place repeat the address
+	}
+	return words + "\nhttps://maps.google.com/?q=" + where
 }
 
 func (c *ZaloClient) toZalo(ctx context.Context, content *event.MessageEventContent) msgconv.Text {

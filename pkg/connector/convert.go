@@ -8,10 +8,12 @@ import (
 	"html"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/panoti/mautrix-zalo/pkg/msgconv"
 	"github.com/panoti/zca-go/model"
 	"maunium.net/go/mautrix/bridgev2"
+	"maunium.net/go/mautrix/bridgev2/database"
 	"maunium.net/go/mautrix/bridgev2/networkid"
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
@@ -27,21 +29,36 @@ func messageMetadata(m *model.Message) *MessageMetadata {
 	return meta
 }
 
-func (c *ZaloClient) convertMessage(ctx context.Context, _ *bridgev2.Portal, _ bridgev2.MatrixAPI, m *model.Message) (*bridgev2.ConvertedMessage, error) {
-	return c.convert(ctx, m, nil), nil
+func (c *ZaloClient) convertMessage(ctx context.Context, portal *bridgev2.Portal, intent bridgev2.MatrixAPI, m *model.Message) (*bridgev2.ConvertedMessage, error) {
+	return c.convert(ctx, room{intent, portal.MXID}, m, nil), nil
 }
 
 // convert turns a message into Matrix's form. together are the ids of the messages that are posted along with it.
-func (c *ZaloClient) convert(ctx context.Context, m *model.Message, together map[networkid.MessageID]bool) *bridgev2.ConvertedMessage {
+func (c *ZaloClient) convert(ctx context.Context, to room, m *model.Message, together map[networkid.MessageID]bool) *bridgev2.ConvertedMessage {
 	var content *event.MessageEventContent
+	kind := event.EventMessage
 	if text, ok := msgconv.ReadText(m.Data); ok && (text.Text != "" || m.Data.MsgType == "webchat") {
 		content = msgconv.ToMatrix(text, c.matrixID)
 	} else {
-		content = describe(m.Data)
+		var err error
+		if content, kind, err = c.carry(ctx, to, m.Data); err != nil {
+			c.login.Log.Err(err).Str("message_id", string(m.Data.MsgID)).Str("message_type", m.Data.MsgType).
+				Msg("Failed to copy a file, linking to it instead")
+			content = nil
+		}
+		if content == nil {
+			content, kind = describe(m.Data), event.EventMessage
+		}
 	}
 	converted := &bridgev2.ConvertedMessage{Parts: []*bridgev2.ConvertedMessagePart{{
-		Type: event.EventMessage, Content: content, DBMetadata: messageMetadata(m),
+		Type: kind, Content: content, DBMetadata: messageMetadata(m),
 	}}}
+	if m.Data.TTL > 0 {
+		converted.Disappear = database.DisappearingSetting{
+			Type: event.DisappearingTypeAfterSend, Timer: time.Duration(m.Data.TTL) * time.Millisecond,
+			DisappearAt: m.Data.TS.Time().Add(time.Duration(m.Data.TTL) * time.Millisecond),
+		}
+	}
 	quote := m.Data.Quote
 	if quote == nil || messageID(quote.GlobalMsgID, quote.CliMsgID) == "" {
 		return converted
@@ -56,7 +73,7 @@ func (c *ZaloClient) convert(ctx context.Context, m *model.Message, together map
 	}
 	if target != "" {
 		converted.ReplyTo = &networkid.MessageOptionalPartID{MessageID: target}
-	} else {
+	} else if content.MsgType == event.MsgText {
 		msgconv.AddQuote(content, cmp.Or(quote.FromD, string(quote.OwnerID)), cmp.Or(quote.Msg, "📎"))
 	}
 	return converted
@@ -86,14 +103,14 @@ var labels = map[string]string{
 	"group.poll":        "📊 Poll",
 }
 
-// describe stands in for a message that is not a text. Media are not carried over yet, so it links to them.
+// describe stands in for a message that is neither a text nor a file, and for a file that couldn't be copied.
 func describe(data model.MessageData) *event.MessageEventContent {
 	attachment, _ := data.Content.Attachment()
 	result := &event.MessageEventContent{MsgType: event.MsgText, Mentions: &event.Mentions{}}
 	label := labels[data.MsgType]
 	switch {
 	case data.MsgType == "chat.recommended" && attachment.Action == "recommened.user":
-		label = "👤 Contact"
+		return describeContact(attachment)
 	case data.MsgType == "chat.recommended" && slices.Contains(callActions, attachment.Action):
 		result.MsgType, result.Body = event.MsgNotice, describeCall(attachment)
 		return result
@@ -136,6 +153,23 @@ func describe(data model.MessageData) *event.MessageEventContent {
 	}
 	result.Format, result.FormattedBody = event.FormatHTML, formatted
 	return result
+}
+
+func describeContact(attachment model.AttachmentContent) *event.MessageEventContent {
+	lines := []string{"👤 Contact"}
+	if name := strings.TrimSpace(attachment.Title); name != "" {
+		lines[0] += ": " + name
+	}
+	for _, source := range []string{attachment.Description, attachment.Params} {
+		var card struct {
+			Phone model.ID `json:"phone"`
+		}
+		if json.Unmarshal([]byte(source), &card) == nil && card.Phone != "" {
+			lines = append(lines, string(card.Phone))
+			break
+		}
+	}
+	return &event.MessageEventContent{MsgType: event.MsgText, Body: strings.Join(lines, "\n"), Mentions: &event.Mentions{}}
 }
 
 var callActions = []string{"recommened.calltime", "recommened.misscall", "recommened.calling", "recommened.receivecall"}

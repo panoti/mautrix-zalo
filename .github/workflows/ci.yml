@@ -45,6 +45,8 @@ jobs:
         with:
           go-version: stable
           check-latest: true
+      - name: Install ffmpeg
+        run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends ffmpeg
       - run: go test -race -count=3 ./pkg/...
 
   e2e:
@@ -70,6 +72,8 @@ jobs:
         with:
           go-version: stable
           check-latest: true
+      - name: Install ffmpeg
+        run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends ffmpeg
       - run: go build -race -o testbridge ./internal/testbridge
       - name: Start Continuwuity
         run: |
@@ -112,6 +116,8 @@ jobs:
           docker build -t bridge --build-arg COMMIT="$GITHUB_SHA" --build-arg BUILD_TIME="$(date -u +%FT%TZ)" \
             --build-arg TAG="$([ "$GITHUB_REF_TYPE" = tag ] && echo "$GITHUB_REF_NAME" || echo unknown)" .
           docker run --rm --entrypoint /usr/bin/mautrix-zalo bridge --version
+          # What pkg/ffmpeg needs.
+          docker run --rm --entrypoint ffmpeg bridge -hide_banner -encoders | grep -E ' (aac|mjpeg|libwebp_anim) ' | tee /dev/stderr | wc -l | grep -qx 3
       - name: Publish
         if: github.ref_type == 'tag'
         env:

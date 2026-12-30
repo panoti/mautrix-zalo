@@ -36,7 +36,7 @@ func (c *ZaloClient) FetchMessages(ctx context.Context, params bridgev2.FetchMes
 			return nil, err
 		}
 	}
-	return c.backfill(ctx, messages, params.Count), nil
+	return c.backfill(ctx, room{c.connector.Bridge.Bot, params.Portal.MXID}, messages, params.Count), nil
 }
 
 // groupHistory gets the latest messages of a group from Zalo.
@@ -78,7 +78,7 @@ func (c *ZaloClient) groupHistory(ctx context.Context, chat model.ID, count int)
 }
 
 // backfill puts messages in order and turns the latest of them into Matrix's form.
-func (c *ZaloClient) backfill(ctx context.Context, messages []*model.Message, count int) *bridgev2.FetchMessagesResponse {
+func (c *ZaloClient) backfill(ctx context.Context, to room, messages []*model.Message, count int) *bridgev2.FetchMessagesResponse {
 	messages = slices.DeleteFunc(messages, func(m *model.Message) bool { return c.wasRecalled(m.Data.MsgID) })
 	id := func(m *model.Message) networkid.MessageID { return messageID(m.Data.MsgID, m.Data.CliMsgID) }
 	slices.SortStableFunc(messages, func(a, b *model.Message) int {
@@ -93,7 +93,7 @@ func (c *ZaloClient) backfill(ctx context.Context, messages []*model.Message, co
 	result := &bridgev2.FetchMessagesResponse{Forward: true, MarkRead: true}
 	for _, m := range messages {
 		result.Messages = append(result.Messages, &bridgev2.BackfillMessage{
-			ConvertedMessage: c.convert(ctx, m, together),
+			ConvertedMessage: c.convert(ctx, to, m, together),
 			Sender:           c.sender(m.Data.UIDFrom),
 			ID:               id(m),
 			Timestamp:        m.Data.TS.Time(),

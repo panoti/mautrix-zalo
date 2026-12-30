@@ -27,6 +27,10 @@ type Config struct {
 	MaxGroupMembers int `yaml:"max_group_members"`
 	// SyncChats is how many of the latest chats the phone is asked for after a login. 0 turns that off.
 	SyncChats int `yaml:"sync_chats"`
+	// SendSeen shows the others in Zalo what was read in Matrix.
+	SendSeen bool `yaml:"send_seen"`
+	// MaxFileSize is in megabytes, for files in both directions.
+	MaxFileSize int `yaml:"max_file_size"`
 }
 
 //go:embed example-config.yaml
@@ -75,6 +79,8 @@ func (zc *ZaloConnector) GetConfig() (example string, data any, upgrader configu
 		helper.Copy(configupgrade.Str, "session_key")
 		helper.Copy(configupgrade.Int, "max_group_members")
 		helper.Copy(configupgrade.Int, "sync_chats")
+		helper.Copy(configupgrade.Bool, "send_seen")
+		helper.Copy(configupgrade.Int, "max_file_size")
 	})
 }
 
@@ -84,6 +90,9 @@ func (zc *ZaloConnector) ValidateConfig() (err error) {
 	}
 	if zc.Config.SyncChats < 0 {
 		return errors.New("network.sync_chats must not be less than 0")
+	}
+	if zc.Config.MaxFileSize <= 0 {
+		return errors.New("network.max_file_size must be more than 0")
 	}
 	zc.seal, err = newSeal(zc.Config.SessionKey)
 	return err
@@ -127,10 +136,14 @@ func (zc *ZaloConnector) GetDBMetaTypes() database.MetaTypes {
 }
 
 func (zc *ZaloConnector) GetCapabilities() *bridgev2.NetworkGeneralCapabilities {
-	return &bridgev2.NetworkGeneralCapabilities{}
+	return &bridgev2.NetworkGeneralCapabilities{
+		DisappearingMessages: true,
+		TypingRepeatInterval: typingRepeat,
+		Provisioning:         bridgev2.ProvisioningCapabilities{ResolveIdentifier: bridgev2.ResolveIdentifierCapabilities{CreateDM: true}},
+	}
 }
 
-func (zc *ZaloConnector) GetBridgeInfoVersion() (info, capabilities int) { return 1, 1 }
+func (zc *ZaloConnector) GetBridgeInfoVersion() (info, capabilities int) { return 1, 2 }
 
 func (zc *ZaloConnector) LoadUserLogin(_ context.Context, login *bridgev2.UserLogin) error {
 	login.Client = &ZaloClient{connector: zc, login: login}

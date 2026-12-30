@@ -47,15 +47,24 @@ type ZaloClient struct {
 	cancel  context.CancelFunc
 	done    chan struct{}
 
-	sending sync.Mutex // one message at a time for the whole account
-	catchUp catchUp
-	phone   phone
+	sending  sync.Mutex // one message at a time for the whole account
+	catchUp  catchUp
+	echoes   echoes
+	stickers stickers
+	phone    phone
 }
 
 var (
-	_ bridgev2.NetworkAPI            = (*ZaloClient)(nil)
-	_ bridgev2.NetworkAPIWithUserID  = (*ZaloClient)(nil)
-	_ bridgev2.BackfillingNetworkAPI = (*ZaloClient)(nil)
+	_ bridgev2.NetworkAPI                    = (*ZaloClient)(nil)
+	_ bridgev2.NetworkAPIWithUserID          = (*ZaloClient)(nil)
+	_ bridgev2.BackfillingNetworkAPI         = (*ZaloClient)(nil)
+	_ bridgev2.ReactionHandlingNetworkAPI    = (*ZaloClient)(nil)
+	_ bridgev2.RedactionHandlingNetworkAPI   = (*ZaloClient)(nil)
+	_ bridgev2.ReadReceiptHandlingNetworkAPI = (*ZaloClient)(nil)
+	_ bridgev2.TypingHandlingNetworkAPI      = (*ZaloClient)(nil)
+	_ bridgev2.RoomNameHandlingNetworkAPI    = (*ZaloClient)(nil)
+	_ bridgev2.RoomAvatarHandlingNetworkAPI  = (*ZaloClient)(nil)
+	_ bridgev2.UserSearchingNetworkAPI       = (*ZaloClient)(nil)
 )
 
 func (c *ZaloClient) metadata() *UserLoginMetadata { return c.login.Metadata.(*UserLoginMetadata) }

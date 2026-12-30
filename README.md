@@ -14,26 +14,35 @@ Built on [zca-go](https://github.com/panoti/zca-go), the unofficial Zalo Web API
 | | Zalo → Matrix | Matrix → Zalo |
 |---|---|---|
 | Text, styles, mentions, replies | ✔ | ✔ |
-| Messages sent from your phone | ✔ | |
-| Messages missed while offline | ✔ | |
-| Recalled messages, typing, read receipts | ✔ | |
-| Group name, picture, members, recent history | ✔ | |
+| Photos, GIFs, videos and files, with captions | ✔ | ✔ |
+| Voice messages | ✔ | ✔ |
+| Stickers | ✔ | as a photo |
+| Reactions | ✔ | those that Zalo has |
+| Recalled messages, read receipts | ✔ | ✔ |
+| Typing | ✔ | ✔ |
+| Location | ✔ | as a link to a map |
+| Contact cards, polls, reminders, calls | as text | |
+| Messages that disappear | ✔ | |
+| Group name and picture | ✔ | ✔ |
+| Group members and roles | ✔ | |
+| Messages sent from your phone, or missed while offline | ✔ | |
 | Latest chats and messages of the last two weeks, from your phone | ✔ | |
-| Photos, files, voice, stickers | as a link | |
-| Reactions | | |
+
+Zalo has no way to edit a message.
 
 ## Installation
 
 You need a Matrix homeserver you can register an appservice on. A PostgreSQL database is recommended.
 
 ```sh
-docker run --rm --entrypoint mautrix-zalo ghcr.io/panoti/mautrix-zalo:v0.2.3 -e -c /dev/stdout > config.yaml
+docker run --rm --entrypoint mautrix-zalo ghcr.io/panoti/mautrix-zalo:v0.3.0 -e -c /dev/stdout > config.yaml
 ```
 
 Edit `config.yaml`, set `network.session_key` to the output of `openssl rand -hex 32`, then create the registration
 and start the bridge as described in the [mautrix documentation](https://docs.mau.fi/bridges/go/setup.html).
 
-To build it yourself you need Go 1.26 and a C compiler:
+To build it yourself you need Go 1.26 and a C compiler. The bridge needs `ffmpeg` to convert voice messages, videos and
+moving stickers:
 
 ```sh
 GOEXPERIMENT=jsonv2 go build -tags goolm ./cmd/mautrix-zalo
@@ -43,7 +52,7 @@ GOEXPERIMENT=jsonv2 go build -tags goolm ./cmd/mautrix-zalo
 
 Start a chat with the bridge bot and send `login qr`, then scan the code with the Zalo app. The bridge then asks your phone for
 the latest chats: keep Zalo open there and agree. `sync` does that again later. Other chats appear when their next message
-arrives, or right away with `open <part of a name>`. `help` lists every command.
+arrives, or right away with `open <part of a name>`. `start-chat <phone number>` finds someone new. `help` lists every command.
 
 If Zalo Web takes over, the bridge says so and stops. Send `reconnect` to continue.
 
