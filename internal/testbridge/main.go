@@ -36,7 +36,10 @@ var groups = map[model.ID]string{group: "Nhóm thử", oldGroup: "Nhóm cũ"}
 
 var stickerSets = map[model.Int]string{99901: "Mèo con", 99902: "Vịt Vàng", 99903: "Gấu", 99904: "Đậu Đỏ"}
 
-const refusedSticker = 999022
+const (
+	refusedSticker = 999022
+	retiredSet     = 99903 // not in the store any more
+)
 
 type stored struct {
 	Kind model.ThreadType
@@ -351,6 +354,9 @@ func (f *fake) GetInstalledStickers(context.Context) (answer api.InstalledSticke
 
 func (f *fake) GetStickerStore(context.Context) (sets []model.StickerCategoryInfo, err error) {
 	for id, name := range stickerSets {
+		if id == retiredSet {
+			continue
+		}
 		sets = append(sets, model.StickerCategoryInfo{ID: id, Name: name})
 	}
 	return sets, nil

@@ -102,10 +102,11 @@ var cmdStickers = &commands.FullHandler{
 			ce.Reply("Failed to ask Zalo for your stickers: %v", err)
 			return
 		}
+		known := client.withNames(ce.Ctx, account, store, all)
 		action, words, _ := strings.Cut(strings.TrimSpace(ce.RawArgs), " ")
 		words = strings.TrimSpace(words)
 		if action == "" {
-			ce.Reply("%s", client.describeSets(store, installed, all))
+			ce.Reply("%s", client.describeSets(store, known, installed, all))
 			return
 		}
 		if words == "" || !slices.Contains([]string{"find", "add", "remove"}, action) {
@@ -116,7 +117,7 @@ var cmdStickers = &commands.FullHandler{
 		if action == "remove" {
 			from = nil
 			for _, set := range all {
-				from = append(from, model.StickerCategoryInfo{ID: model.Int(set), Name: nameOf(store, set)})
+				from = append(from, model.StickerCategoryInfo{ID: model.Int(set), Name: nameOf(known, set)})
 			}
 		}
 		matches := findSets(from, words)
@@ -139,11 +140,11 @@ var cmdStickers = &commands.FullHandler{
 }
 
 // describeSets lists the sets that are here, and new ones from the store.
-func (c *ZaloClient) describeSets(store []model.StickerCategoryInfo, installed, all []int) string {
+func (c *ZaloClient) describeSets(store, known []model.StickerCategoryInfo, installed, all []int) string {
 	meta := c.stickerMetadata()
 	lines := []string{fmt.Sprintf("**%d sets installed in Zalo, %d more only here:**", len(installed), len(all)-len(installed)), ""}
 	for i, set := range all {
-		line := fmt.Sprintf("%d. %s", i+1, nameOf(store, set))
+		line := fmt.Sprintf("%d. %s", i+1, nameOf(known, set))
 		switch {
 		case i >= maxSets:
 			line += fmt.Sprintf(" (left out, %d is the most)", maxSets)

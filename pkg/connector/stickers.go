@@ -61,6 +61,7 @@ type stickerSets struct {
 	storeMu sync.Mutex
 	store   []model.StickerCategoryInfo
 	stored  time.Time
+	retired map[int]string // names of sets that are not in the store
 }
 
 // refreshStickers starts a run in the background. If there is one already, another one follows. after, which can be nil,
@@ -276,8 +277,11 @@ func (c *ZaloClient) writePack(ctx context.Context, space id.RoomID, position in
 // buildPack copies a set.
 func (c *ZaloClient) buildPack(ctx context.Context, account Account, set int) (*event.ImagePackEventContent, error) {
 	info, err := account.GetStickerCategoryInfo(ctx, set)
-	if err != nil {
+	if err != nil && set != 0 {
 		return nil, err
+	}
+	if set == 0 {
+		info.Name = cmp.Or(strings.TrimSpace(info.Name), builtInName)
 	}
 	list, err := account.GetStickerCategoryDetail(ctx, set)
 	if err != nil {
@@ -428,6 +432,38 @@ func (c *ZaloClient) stickerStore(ctx context.Context, account Account) ([]model
 		c.sets.store, c.sets.stored = sets, time.Now()
 	}
 	return sets, err
+}
+
+// builtInName is the set with the number 0, which every account has.
+const builtInName = "Củ hành"
+
+// withNames adds sets that are not in the store: Zalo keeps those that it doesn't offer any more for who has them.
+func (c *ZaloClient) withNames(ctx context.Context, account Account, store []model.StickerCategoryInfo, sets []int) []model.StickerCategoryInfo {
+	c.sets.storeMu.Lock()
+	defer c.sets.storeMu.Unlock()
+	known := slices.Clone(store)
+	for _, set := range sets {
+		if slices.ContainsFunc(store, func(each model.StickerCategoryInfo) bool { return int(each.ID) == set }) {
+			continue
+		}
+		name := c.sets.retired[set]
+		if name == "" {
+			info, err := account.GetStickerCategoryInfo(ctx, set)
+			if err != nil {
+				c.login.Log.Err(err).Int("set", set).Msg("Failed to get the name of a set of stickers")
+			}
+			name = strings.TrimSpace(info.Name)
+			if name == "" && set == 0 {
+				name = builtInName
+			}
+			if c.sets.retired == nil {
+				c.sets.retired = map[int]string{}
+			}
+			c.sets.retired[set] = name
+		}
+		known = append(known, model.StickerCategoryInfo{ID: model.Int(set), Name: name})
+	}
+	return known
 }
 
 func nameOf(store []model.StickerCategoryInfo, set int) string {

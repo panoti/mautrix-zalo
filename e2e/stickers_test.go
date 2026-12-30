@@ -129,7 +129,9 @@ func (w *world) stickers(admin, an, group id.RoomID) {
 	w.message(admin, bot, "Đậu Đỏ is added.")
 	w.shows("Gấu, Vịt Vàng, Đậu Đỏ")
 	w.say(admin, "stickers")
-	w.message(admin, bot, "2 sets installed in Zalo, 1 more only here")
+	if list := w.message(admin, bot, "2 sets installed in Zalo, 1 more only here").Content.AsMessage().Body; !strings.Contains(list, "Gấu") {
+		t.Errorf("a set that is not in the store has no name: %q", list)
+	}
 	w.say(admin, "stickers remove gau")
 	w.message(admin, bot, "Gấu is installed in Zalo. Remove it there")
 	w.say(admin, "stickers remove 99904")
