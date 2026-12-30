@@ -16,8 +16,8 @@ github.com/mattn/go-isatty v0.0.20 h1:xfD0iDuEKnDkl03q4limB+vH+GxLEtL/jb4xVJSWWE
 github.com/mattn/go-isatty v0.0.20/go.mod h1:W+V8PltTTMOvKvAeJH7IuucS94S2C6jfK/D7dTCTo3Y=
 github.com/mattn/go-sqlite3 v1.14.55 h1:U2ipyCnQu8LPVzG8ukhA10DbSje3G/Dr9NOV4oGd31g=
 github.com/mattn/go-sqlite3 v1.14.55/go.mod h1:6JTjA44L93a0QCyJef5YvlPoKXntQPjzWv5gtm9sB6w=
-github.com/panoti/zca-go v0.4.3-0.20261230112827-d2015d2192c5 h1:EfUZpWwQLInx2Ep+TUVtLAAEg7YKMjCPxnV724MmAoM=
-github.com/panoti/zca-go v0.4.3-0.20261230112827-d2015d2192c5/go.mod h1:zgXkdFWGD5gc7UHHx+oSkzEtJwv1dlXXlPaO1LdkxF0=
+github.com/panoti/zca-go v0.5.0 h1:X9VMImVoBZK7Z7wJoZBuWvXvToVE9J/C8/e4CpcrPPQ=
+github.com/panoti/zca-go v0.5.0/go.mod h1:zgXkdFWGD5gc7UHHx+oSkzEtJwv1dlXXlPaO1LdkxF0=
 github.com/petermattis/goid v0.0.0-20261216001037-62aa10022a66 h1:PMqLVhK/BLnA7N5AJX+d1IiCR5p5wCScSQALYKBIfUs=
 github.com/petermattis/goid v0.0.0-20261216001037-62aa10022a66/go.mod h1:pxMtw7cyUw6B2bRH0ZBANSPg+AoSud1I1iyJHI69jH4=
 github.com/rs/xid v1.6.0 h1:fV591PaemRlL6JfRxGDEPl69wICngIQ3shQtzfy2gxU=
