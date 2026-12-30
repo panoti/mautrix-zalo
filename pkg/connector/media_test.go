@@ -126,8 +126,10 @@ func TestEchoes(t *testing.T) {
 	}
 	e.expect("a")
 	e.expect("a")
-	if !e.seen("a") || !e.seen("a") || e.seen("a") {
-		t.Error("each one counts once")
+	for i, want := range []bool{true, true, false} {
+		if e.seen("a") != want {
+			t.Errorf("time %d: want %v", i, want)
+		}
 	}
 	e.expect("b")
 	e.expected["b"][0] = e.expected["b"][0].Add(-2 * echoTimeout)

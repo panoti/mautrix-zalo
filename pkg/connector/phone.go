@@ -64,7 +64,7 @@ func (c *ZaloClient) startPhoneSync(account Account) bool {
 	}
 	c.phone.running = true
 	go func() {
-		ctx, cancel := context.WithTimeout(c.login.Log.WithContext(c.connector.Bridge.BackgroundCtx), 30*time.Minute)
+		ctx, cancel := context.WithTimeout(c.login.Log.WithContext(c.connector.Bridge.BackgroundCtx), 2*time.Hour)
 		defer cancel()
 		said := c.phoneSync(ctx, account)
 		c.releaseWaiting()
@@ -175,7 +175,7 @@ func phoneError(err error) string {
 	return why + " Send `sync` to try again. Without it, a chat gets its room with its next message."
 }
 
-const roomTimeout = 2 * time.Minute
+const roomTimeout = 15 * time.Minute // its photos and files are copied too
 
 // openSynced makes the rooms. The chat with the newest message comes last, so that it is on top in every app. One room
 // after the other: the framework isn't safe when two new rooms have the same person, and Zalo gets fewer calls at once.

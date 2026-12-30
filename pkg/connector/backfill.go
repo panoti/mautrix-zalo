@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"sync"
 
 	zca "github.com/panoti/zca-go"
 	"github.com/panoti/zca-go/api"
@@ -16,6 +17,8 @@ import (
 const (
 	codeNoMoreHistory = -69
 	maxHistoryPages   = 10
+	// copiesAtOnce is for the photos and files of old messages.
+	copiesAtOnce = 4
 )
 
 // FetchMessages fills a new room with its latest messages: those from the phone if it was asked, else what Zalo has.
@@ -91,13 +94,21 @@ func (c *ZaloClient) backfill(ctx context.Context, to room, messages []*model.Me
 		together[id(m)] = true
 	}
 	result := &bridgev2.FetchMessagesResponse{Forward: true, MarkRead: true}
-	for _, m := range messages {
-		result.Messages = append(result.Messages, &bridgev2.BackfillMessage{
-			ConvertedMessage: c.convert(ctx, to, m, together),
-			Sender:           c.sender(m.Data.UIDFrom),
-			ID:               id(m),
-			Timestamp:        m.Data.TS.Time(),
+	result.Messages = make([]*bridgev2.BackfillMessage, len(messages))
+	var copies sync.WaitGroup
+	free := make(chan struct{}, copiesAtOnce)
+	for i, m := range messages {
+		free <- struct{}{}
+		copies.Go(func() {
+			defer func() { <-free }()
+			result.Messages[i] = &bridgev2.BackfillMessage{
+				ConvertedMessage: c.convert(ctx, to, m, together),
+				Sender:           c.sender(m.Data.UIDFrom),
+				ID:               id(m),
+				Timestamp:        m.Data.TS.Time(),
+			}
 		})
 	}
+	copies.Wait()
 	return result
 }

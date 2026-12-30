@@ -127,10 +127,16 @@ func (c *ZaloClient) HandleMatrixMessage(ctx context.Context, msg *bridgev2.Matr
 	}}, nil
 }
 
+// notSent is a problem before anything went to Zalo, so it is certain that nobody got the message.
+type notSent struct{ error }
+
+func (e notSent) Unwrap() error { return e.error }
+
 // sendError makes the bot tell what went wrong.
 func sendError(err error) error {
 	status := bridgev2.WrapErrorInStatus(err).WithSendNotice(true).WithErrorAsMessage()
-	if _, refused := errors.AsType[*zca.APIError](err); refused {
+	_, refused := errors.AsType[*zca.APIError](err)
+	if _, kept := errors.AsType[notSent](err); refused || kept {
 		status = status.WithIsCertain(true).WithStatus(event.MessageStatusFail)
 	}
 	return status

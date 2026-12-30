@@ -38,14 +38,14 @@ func (c *ZaloClient) sendMedia(ctx context.Context, account Account, content *ev
 	ctx, cancel := context.WithTimeout(ctx, sendTimeout)
 	defer cancel()
 	if content.Info != nil && int64(content.Info.Size) > c.maxFile() {
-		return "", errTooBig
+		return "", notSent{errTooBig}
 	}
 	data, err := c.connector.Bridge.Bot.DownloadMedia(ctx, content.URL, content.File)
 	if err != nil {
-		return "", fmt.Errorf("failed to get the file from Matrix: %w", err)
+		return "", notSent{fmt.Errorf("failed to get the file from Matrix: %w", err)}
 	}
 	if int64(len(data)) > c.maxFile() {
-		return "", errTooBig
+		return "", notSent{errTooBig}
 	}
 	o := &outgoing{
 		account: account, chat: chat, kind: kind, content: content, data: data, mime: sniff(data),

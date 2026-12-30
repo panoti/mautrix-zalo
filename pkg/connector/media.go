@@ -92,6 +92,8 @@ type mediaParams struct {
 const (
 	maxPicture = 10 << 20 // of an avatar, a sticker or a preview
 	maxVoice   = 50 << 20
+	// copyTimeout is for one file. Other messages of the chat wait for it.
+	copyTimeout = 5 * time.Minute
 )
 
 func (c *ZaloClient) maxFile() int64 { return int64(c.connector.Config.MaxFileSize) << 20 }
@@ -103,6 +105,8 @@ func isPicture(mime string) bool {
 // carry brings a photo, a video, a file, a voice message, a sticker or a place over to Matrix. It returns nil for all
 // other messages.
 func (c *ZaloClient) carry(ctx context.Context, to room, data model.MessageData) (*event.MessageEventContent, event.Type, error) {
+	ctx, cancel := context.WithTimeout(ctx, copyTimeout)
+	defer cancel()
 	attachment, _ := data.Content.Attachment()
 	var params mediaParams
 	_ = json.Unmarshal([]byte(attachment.Params), &params)
