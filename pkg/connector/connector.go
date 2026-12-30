@@ -107,6 +107,8 @@ type UserLoginMetadata struct {
 	// Recalled are the last messages that were taken back. Zalo still sends them when asked for missed messages, and
 	// the framework forgets what was removed.
 	Recalled []model.ID `json:"recalled,omitempty"`
+	// Stickers are the sets of stickers in Matrix.
+	Stickers StickerMetadata `json:"stickers,omitzero"`
 }
 
 const maxRecalled = 500

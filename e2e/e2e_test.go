@@ -438,6 +438,7 @@ func TestBridge(t *testing.T) {
 	w.registerBridge()
 	w.startBridge()
 	me := w.client.UserID
+	w.prepareStickers()
 
 	// Login with a QR code that changes once.
 	created, err := w.client.CreateRoom(ctx, &mautrix.ReqCreateRoom{Preset: "trusted_private_chat", IsDirect: true, Invite: []id.UserID{bot}})
@@ -456,8 +457,6 @@ func TestBridge(t *testing.T) {
 	if n := w.state().Logins; n != 0 {
 		t.Errorf("the QR login was followed by %d more logins, want 0", n)
 	}
-
-	w.message(admin, bot, "3. set 99909")
 
 	// The phone sends its latest chats once its owner agrees. What arrives meanwhile comes after the old messages.
 	w.message(admin, bot, "Your phone asks")
@@ -592,6 +591,7 @@ func TestBridge(t *testing.T) {
 
 	w.media(an)
 	w.actions(an, groupRoom)
+	w.stickers(admin, an, groupRoom)
 
 	// A recall.
 	wrong := w.receive(0, "9991", "0", "gửi nhầm", nil)
@@ -639,6 +639,7 @@ func TestBridge(t *testing.T) {
 	w.stopBridge()
 	w.startBridge()
 	w.eventually("the connection after a restart", func() bool { s := w.state(); return s.Connected && s.Logins == 1 })
+	w.stickersStay()
 
 	// A chat with someone new, by phone number.
 	w.say(admin, "start-chat 0900 000 001")

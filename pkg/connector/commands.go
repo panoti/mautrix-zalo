@@ -1,9 +1,11 @@
 package connector
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -71,6 +73,141 @@ var cmdOpen = &commands.FullHandler{
 			client.openRoom(ce, matches[0])
 		}
 	},
+}
+
+const newestSets = 10
+
+var cmdStickers = &commands.FullHandler{
+	Name: "stickers",
+	Help: commands.HelpMeta{
+		Section:     commands.HelpSectionChats,
+		Description: "List your sets of stickers, find more of them, and add them here without changing Zalo.",
+		Args:        "[find|add|remove <_name or number_>]",
+	},
+	RequiresLogin: true,
+	Func: func(ce *commands.Event) {
+		client := ce.User.GetDefaultLogin().Client.(*ZaloClient)
+		account, err := client.connected()
+		if err != nil {
+			ce.Reply("There is no connection to Zalo right now.")
+			return
+		}
+		store, err := client.stickerStore(ce.Ctx, account)
+		if err != nil {
+			ce.Reply("Failed to ask Zalo for its stickers: %v", err)
+			return
+		}
+		installed, all, err := client.wantedSets(ce.Ctx, account)
+		if err != nil {
+			ce.Reply("Failed to ask Zalo for your stickers: %v", err)
+			return
+		}
+		action, words, _ := strings.Cut(strings.TrimSpace(ce.RawArgs), " ")
+		words = strings.TrimSpace(words)
+		if action == "" {
+			ce.Reply("%s", client.describeSets(store, installed, all))
+			return
+		}
+		if words == "" || !slices.Contains([]string{"find", "add", "remove"}, action) {
+			ce.Reply("Usage: `%s stickers [find|add|remove <name or number>]`", ce.Bridge.Config.CommandPrefix)
+			return
+		}
+		from := store
+		if action == "remove" {
+			from = nil
+			for _, set := range all {
+				from = append(from, model.StickerCategoryInfo{ID: model.Int(set), Name: nameOf(store, set)})
+			}
+		}
+		matches := findSets(from, words)
+		switch {
+		case len(matches) == 0:
+			ce.Reply("No set of stickers has that in its name.")
+		case action == "find" || len(matches) > 1:
+			lines := []string{"These fit. The number works too:", ""}
+			for _, m := range matches[:min(len(matches), maxMatches)] {
+				lines = append(lines, fmt.Sprintf("* %s: `%s`", m.name, m.id))
+			}
+			if more := len(matches) - maxMatches; more > 0 {
+				lines = append(lines, fmt.Sprintf("* and %d more", more))
+			}
+			ce.Reply("%s", strings.Join(lines, "\n"))
+		default:
+			client.changeExtra(ce, action == "add", matches[0], installed, all)
+		}
+	},
+}
+
+// describeSets lists the sets that are here, and new ones from the store.
+func (c *ZaloClient) describeSets(store []model.StickerCategoryInfo, installed, all []int) string {
+	meta := c.stickerMetadata()
+	lines := []string{fmt.Sprintf("**%d sets installed in Zalo, %d more only here:**", len(installed), len(all)-len(installed)), ""}
+	for i, set := range all {
+		line := fmt.Sprintf("%d. %s", i+1, nameOf(store, set))
+		switch {
+		case i >= maxSets:
+			line += fmt.Sprintf(" (left out, %d is the most)", maxSets)
+		case !slices.Contains(meta.Sets, set):
+			line += " (not copied yet)"
+		case i >= len(installed):
+			line += " (only here)"
+		}
+		lines = append(lines, line)
+	}
+	var others []model.StickerCategoryInfo
+	for _, set := range store {
+		if !slices.Contains(all, int(set.ID)) {
+			others = append(others, set)
+		}
+	}
+	slices.SortFunc(others, func(a, b model.StickerCategoryInfo) int { return cmp.Compare(b.ID, a.ID) })
+	if len(others) > 0 {
+		lines = append(lines, "", "**New in the store:**", "")
+		for _, set := range others[:min(len(others), newestSets)] {
+			lines = append(lines, fmt.Sprintf("* %s: `%d`", nameOf(store, int(set.ID)), set.ID))
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+// changeExtra adds a set here or takes it out again. Zalo's own list stays as it is.
+func (c *ZaloClient) changeExtra(ce *commands.Event, add bool, m match, installed, all []int) {
+	set, err := strconv.Atoi(string(m.id))
+	switch {
+	case err != nil:
+		ce.Reply("That set has no usable number.")
+		return
+	case slices.Contains(installed, set) && add:
+		ce.Reply("%s is installed in Zalo, so it is here already.", m.name)
+		return
+	case slices.Contains(installed, set):
+		ce.Reply("%s is installed in Zalo. Remove it there, and it goes here too.", m.name)
+		return
+	case add && slices.Contains(all, set):
+		ce.Reply("%s is here already.", m.name)
+		return
+	case add && len(all) >= maxSets:
+		ce.Reply("There are %d sets already, and that is the most.", len(all))
+		return
+	}
+	done := "removed"
+	if add {
+		done = "added"
+		ce.Reply("Adding %s…", m.name)
+	}
+	c.changeMetadata(func(meta *UserLoginMetadata) {
+		meta.Stickers.Extra = slices.DeleteFunc(slices.Clone(meta.Stickers.Extra), func(each int) bool { return each == set })
+		if add {
+			meta.Stickers.Extra = append(meta.Stickers.Extra, set)
+		}
+	})
+	c.refreshStickers(func(err error) {
+		text := fmt.Sprintf("%s is %s.", m.name, done)
+		if there := slices.Contains(c.stickerMetadata().Sets, set); there != add {
+			text = fmt.Sprintf("%s couldn't be %s yet, I try again later: %v", m.name, done, err)
+		}
+		c.tell(c.login.Log.WithContext(c.connector.Bridge.BackgroundCtx), text)
+	})
 }
 
 type match struct {

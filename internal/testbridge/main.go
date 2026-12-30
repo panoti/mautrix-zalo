@@ -34,6 +34,10 @@ var people = map[model.ID]string{own: "Chủ", "9991": "An", "9992": "Đường 
 
 var groups = map[model.ID]string{group: "Nhóm thử", oldGroup: "Nhóm cũ"}
 
+var stickerSets = map[model.Int]string{99901: "Mèo con", 99902: "Vịt Vàng", 99903: "Gấu", 99904: "Đậu Đỏ"}
+
+const refusedSticker = 999022
+
 type stored struct {
 	Kind model.ThreadType
 	Data model.MessageData // with "0" for the own account, as Zalo sends it
@@ -66,6 +70,7 @@ type fake struct {
 	LastID   int
 	// Reactions are asked for after a break, like messages.
 	Reactions []reaction
+	Installed []model.Int // sets of stickers
 	sent      []sent
 	calls     []call
 	files     map[string][]byte
@@ -331,18 +336,48 @@ func (f *fake) GetStickersDetail(_ context.Context, ids ...int) (stickers []mode
 	for _, id := range ids {
 		f.called("sticker", "", id)
 		stickers = append(stickers, model.StickerDetail{
-			ID: model.Int(id), Text: "vui", StickerURL: base + "still.png", StickerSpriteURL: base + "sprite.png", TotalFrames: 2, Duration: 100,
+			ID: model.Int(id), CateID: 1, Type: 7, Text: "vui", StickerURL: base + "still.png", StickerSpriteURL: base + "sprite.png", TotalFrames: 2, Duration: 100,
 		})
 	}
 	return stickers, nil
 }
 
-func (f *fake) GetInstalledStickers(context.Context) (api.InstalledStickers, error) {
-	return api.InstalledStickers{CategoryIDs: []model.Int{99902, 99901, 99909}, Version: 1}, nil
+func (f *fake) GetInstalledStickers(context.Context) (answer api.InstalledStickers, err error) {
+	f.called("installed", "", nil)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return api.InstalledStickers{CategoryIDs: slices.Clone(f.Installed), Version: 1}, nil
 }
 
-func (f *fake) GetStickerStore(context.Context) ([]model.StickerCategoryInfo, error) {
-	return []model.StickerCategoryInfo{{ID: 99901, Name: "Mèo con"}, {ID: 99902, Name: "Vịt Vàng"}, {ID: 99903, Name: "Gấu"}}, nil
+func (f *fake) GetStickerStore(context.Context) (sets []model.StickerCategoryInfo, err error) {
+	for id, name := range stickerSets {
+		sets = append(sets, model.StickerCategoryInfo{ID: id, Name: name})
+	}
+	return sets, nil
+}
+
+func (f *fake) GetStickerCategoryInfo(_ context.Context, id int) (model.StickerCategoryInfo, error) {
+	return model.StickerCategoryInfo{ID: model.Int(id), Name: stickerSets[model.Int(id)]}, nil
+}
+
+// GetStickerCategoryDetail has two stickers for each set: 999011 and 999012 for 99901.
+func (f *fake) GetStickerCategoryDetail(_ context.Context, id int) (stickers []model.StickerDetail, err error) {
+	f.called("set", "", id)
+	base := "http://" + os.Getenv("FAKE_ADDRESS") + "/file/"
+	for i := range 2 {
+		stickers = append(stickers, model.StickerDetail{
+			ID: model.Int(id*10 + i + 1), CateID: model.Int(id), Type: 7, Text: fmt.Sprintf("hình %d", i+1), StickerURL: base + "still.png",
+		})
+	}
+	return stickers, nil
+}
+
+func (f *fake) SendSticker(_ context.Context, sticker, set, stickerType int, chat model.ID, kind model.ThreadType) (api.SendMessageResult, error) {
+	f.called("sendsticker", chat, fmt.Sprintf("%d/%d/%d in %d", set, sticker, stickerType, kind))
+	if sticker == refusedSticker {
+		return api.SendMessageResult{}, &zca.APIError{Code: 114, Message: "made-up refusal"}
+	}
+	return f.own(kind, chat, "chat.sticker", map[string]any{"id": sticker, "catId": set, "type": stickerType}), nil
 }
 
 func (f *fake) FindUser(_ context.Context, phone string, _ model.AvatarSize) (model.UserBasic, error) {
@@ -458,6 +493,17 @@ func (f *fake) serve(address string) {
 		}
 		f.react(data.Kind, data.Data)
 	})
+	http.HandleFunc("POST /stickers", func(_ http.ResponseWriter, r *http.Request) {
+		var sets []model.Int
+		if err := json.NewDecoder(r.Body).Decode(&sets); err != nil {
+			panic(err)
+		}
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.Installed = sets
+		f.save()
+		f.live <- &model.StickersChanged{Version: 2}
+	})
 	http.HandleFunc("PUT /file/{name}", func(_ http.ResponseWriter, r *http.Request) {
 		data, _ := io.ReadAll(r.Body)
 		f.store(r.PathValue("name"), data)
@@ -493,7 +539,7 @@ func (f *fake) serve(address string) {
 }
 
 func main() {
-	f := &fake{path: os.Getenv("FAKE_STATE"), LastID: 1000, files: map[string][]byte{}, scanned: make(chan struct{}, 1), agreed: make(chan bool, 1)}
+	f := &fake{path: os.Getenv("FAKE_STATE"), LastID: 1000, Installed: []model.Int{99902, 99901}, files: map[string][]byte{}, scanned: make(chan struct{}, 1), agreed: make(chan bool, 1)}
 	if data, err := os.ReadFile(f.path); err == nil {
 		if err := json.Unmarshal(data, f); err != nil {
 			panic(err)

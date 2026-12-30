@@ -146,7 +146,8 @@ func (w *world) media(an id.RoomID) {
 	for range 2 {
 		receive("chat.sticker", map[string]any{"id": 11, "catId": 1, "type": 7})
 		c, data = w.file(an, them, event.EventSticker, "", seen)
-		if c.Info.MimeType != "image/webp" || bytes.Count(data, []byte("ANMF")) != 2 || c.Body != "vui" {
+		if c.Info.MimeType != "image/webp" || bytes.Count(data, []byte("ANMF")) != 2 || c.Body != "vui" ||
+			c.Info.BridgedSticker == nil || c.Info.BridgedSticker.ID != "1/11/7" {
 			t.Errorf("sticker: %d bytes, %+v %+v", len(data), c, c.Info)
 		}
 	}

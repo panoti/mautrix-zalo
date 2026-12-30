@@ -39,6 +39,9 @@ type Account interface {
 
 	GetInstalledStickers(ctx context.Context) (api.InstalledStickers, error)
 	GetStickerStore(ctx context.Context) ([]model.StickerCategoryInfo, error)
+	GetStickerCategoryInfo(ctx context.Context, categoryID int) (model.StickerCategoryInfo, error)
+	GetStickerCategoryDetail(ctx context.Context, categoryID int) ([]model.StickerDetail, error)
+	SendSticker(ctx context.Context, stickerID, categoryID, stickerType int, threadID model.ID, threadType model.ThreadType) (api.SendMessageResult, error)
 	GetStickersDetail(ctx context.Context, stickerIDs ...int) ([]model.StickerDetail, error)
 	FindUser(ctx context.Context, phoneNumber string, avatarSize model.AvatarSize) (model.UserBasic, error)
 	GetAllFriends(ctx context.Context, options api.GetAllFriendsOptions) ([]model.User, error)

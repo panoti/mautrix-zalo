@@ -45,7 +45,7 @@ func (c *ZaloClient) handleEvent(ctx context.Context, account Account, e model.E
 	case *model.Connected:
 		c.login.BridgeState.Send(status.BridgeState{StateEvent: status.StateConnected})
 		c.startCatchUp(ctx, account)
-		go c.tellStickers(account)
+		c.refreshStickers(nil)
 		c.phone.mu.Lock()
 		wanted := c.phone.wanted
 		c.phone.wanted = false
@@ -61,6 +61,9 @@ func (c *ZaloClient) handleEvent(ctx context.Context, account Account, e model.E
 		return
 	case *model.OldMessages:
 		c.oldMessages(ctx, account, e)
+		return
+	case *model.StickersChanged:
+		c.refreshStickers(nil)
 		return
 	case *model.SyncEvent:
 		c.login.Log.Info().Str("act", e.Act).Strs("fields", signalFields(e.Data)).Msg("Signal from the phone")

@@ -37,6 +37,9 @@ const sendTimeout = 10 * time.Minute
 func (c *ZaloClient) sendMedia(ctx context.Context, account Account, content *event.MessageEventContent, chat model.ID, kind model.ThreadType) (model.ID, error) {
 	ctx, cancel := context.WithTimeout(ctx, sendTimeout)
 	defer cancel()
+	if id, sent, err := c.sendZaloSticker(ctx, account, content, chat, kind); sent {
+		return id, err
+	}
 	if content.Info != nil && int64(content.Info.Size) > c.maxFile() {
 		return "", notSent{errTooBig}
 	}
@@ -76,6 +79,21 @@ func (c *ZaloClient) sendMedia(ctx context.Context, account Account, content *ev
 		c.login.Log.Err(err).Msg("Sending a voice message as a file")
 	}
 	return c.sendFile(ctx, o)
+}
+
+// sendZaloSticker sends a sticker that is one of Zalo's. sent is false if it should go as a picture instead: it is from
+// somewhere else, or Zalo refused it.
+func (c *ZaloClient) sendZaloSticker(ctx context.Context, account Account, content *event.MessageEventContent, chat model.ID, kind model.ThreadType) (id model.ID, sent bool, err error) {
+	set, sticker, stickerType, ok := parseSticker(content.Info)
+	if content.MsgType != event.CapMsgSticker || !ok {
+		return "", false, nil
+	}
+	answer, err := account.SendSticker(ctx, sticker, set, stickerType, chat, kind)
+	if _, refused := errors.AsType[*zca.APIError](err); refused {
+		c.login.Log.Err(err).Msg("Zalo refused a sticker, sending it as a picture")
+		return "", false, nil
+	}
+	return answer.MsgID, true, err
 }
 
 var errAsFile = errors.New("this kind of file can only be sent as a file")

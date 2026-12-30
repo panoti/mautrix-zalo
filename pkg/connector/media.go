@@ -266,22 +266,21 @@ func waveform(samples []float64) []int {
 type stickers struct {
 	mu    sync.Mutex
 	known map[int]event.MessageEventContent
+
+	moving sync.Mutex // one conversion at a time
 }
 
 func (c *ZaloClient) carrySticker(ctx context.Context, to room, raw json.RawMessage) (*event.MessageEventContent, error) {
 	var sticker struct {
-		ID model.Int `json:"id"`
+		ID    model.Int `json:"id"`
+		CatID model.Int `json:"catId"`
+		Type  model.Int `json:"type"`
 	}
 	if err := json.Unmarshal(raw, &sticker); err != nil || sticker.ID == 0 {
 		return nil, errors.New("the sticker has no number")
 	}
-	c.stickers.mu.Lock()
-	known, ok := c.stickers.known[int(sticker.ID)]
-	c.stickers.mu.Unlock()
-	if ok {
-		info := *known.Info
-		known.Info = &info
-		return &known, nil
+	if known := c.stickers.get(int(sticker.ID)); known != nil {
+		return known, nil
 	}
 	account, err := c.connected()
 	if err != nil {
@@ -294,7 +293,29 @@ func (c *ZaloClient) carrySticker(ctx context.Context, to room, raw json.RawMess
 	if len(details) == 0 {
 		return nil, errors.New("Zalo doesn't know this sticker")
 	}
-	data, kind, err := c.stickerPicture(ctx, details[0])
+	detail := details[0]
+	detail.CateID, detail.Type = cmp.Or(detail.CateID, sticker.CatID), cmp.Or(detail.Type, sticker.Type)
+	return c.stickerContent(ctx, to, detail)
+}
+
+func (s *stickers) get(id int) *event.MessageEventContent {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	known, ok := s.known[id]
+	if !ok {
+		return nil
+	}
+	info := *known.Info
+	known.Info = &info
+	return &known
+}
+
+// stickerContent copies a sticker to Matrix, once for all rooms without encryption and the packs.
+func (c *ZaloClient) stickerContent(ctx context.Context, to room, sticker model.StickerDetail) (*event.MessageEventContent, error) {
+	if known := c.stickers.get(int(sticker.ID)); known != nil {
+		return known, nil
+	}
+	data, kind, err := c.stickerPicture(ctx, sticker)
 	if err != nil {
 		return nil, err
 	}
@@ -302,9 +323,10 @@ func (c *ZaloClient) carrySticker(ctx context.Context, to room, raw json.RawMess
 	if err != nil {
 		return nil, err
 	}
-	content := file.content("", cmp.Or(strings.TrimSpace(details[0].Text), "Sticker"))
+	content := file.content("", cmp.Or(strings.TrimSpace(sticker.Text), "Sticker"))
 	content.FileName = ""
 	content.Info.Width, content.Info.Height = stickerSize, stickerSize
+	content.Info.BridgedSticker = stickerInfo(sticker)
 	if content.File == nil {
 		c.stickers.mu.Lock()
 		if c.stickers.known == nil {
@@ -312,6 +334,7 @@ func (c *ZaloClient) carrySticker(ctx context.Context, to room, raw json.RawMess
 		}
 		c.stickers.known[int(sticker.ID)] = *content
 		c.stickers.mu.Unlock()
+		return c.stickers.get(int(sticker.ID)), nil
 	}
 	return content, nil
 }
@@ -330,7 +353,10 @@ func (c *ZaloClient) stickerPicture(ctx context.Context, sticker model.StickerDe
 				each = 100 * time.Millisecond
 			}
 			if columns > 0 {
-				if data, err = ffmpeg.Animate(ctx, data, columns, rows, each); err == nil {
+				c.stickers.moving.Lock()
+				data, err = ffmpeg.Animate(ctx, data, columns, rows, each)
+				c.stickers.moving.Unlock()
+				if err == nil {
 					return data, "image/webp", nil
 				}
 			}
