@@ -14,6 +14,7 @@ import (
 	zca "github.com/panoti/zca-go"
 	"github.com/panoti/zca-go/api"
 	"github.com/panoti/zca-go/model"
+	"github.com/rs/zerolog"
 	"maunium.net/go/mautrix/event"
 )
 
@@ -175,6 +176,8 @@ func firstID(answer api.SendMessageResponse, err error) (model.ID, error) {
 func (o *outgoing) upload(ctx context.Context, name string, data []byte) (api.UploadedAttachment, error) {
 	files, err := o.account.UploadAttachment(ctx, []model.AttachmentSource{{Name: name, Data: data}}, o.chat, o.kind)
 	if err != nil {
+		// Not the name of the file, which can be private.
+		zerolog.Ctx(ctx).Err(err).Int("size", len(data)).Str("ending", path.Ext(name)).Msg("An upload to Zalo failed")
 		return api.UploadedAttachment{}, err
 	}
 	if len(files) != 1 {
