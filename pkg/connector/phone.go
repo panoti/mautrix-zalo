@@ -239,6 +239,9 @@ func (c *ZaloClient) phoneSync(ctx context.Context, account Account) string {
 	}
 	reactions, err := c.fetchOldReactions(ctx, account)
 	result := fmt.Sprintf("Done: %d chats have their room now, %d of them unread, %d muted.", rooms.opened, rooms.unread, rooms.muted)
+	if len(seen) == 0 {
+		result = fmt.Sprintf("Done: %d chats have their room now, %d of them muted. Zalo didn't say which are unread.", rooms.opened, rooms.muted)
+	}
 	if rooms.kept > 0 {
 		result += fmt.Sprintf(" %d had messages here already and stay as they are.", rooms.kept)
 	}
