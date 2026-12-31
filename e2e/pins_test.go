@@ -105,8 +105,7 @@ func (w *world) mayPin(room id.RoomID, want int) {
 	w.eventually(fmt.Sprintf("the level to pin to be %d", want), func() bool {
 		var levels event.PowerLevelsEventContent
 		err := w.client.StateEvent(context.Background(), room, event.StatePowerLevels, "", &levels)
-		level, ok := levels.Events[event.StatePinnedEvents.Type]
-		return err == nil && ok && level == want
+		return err == nil && levels.GetEventLevel(event.StatePinnedEvents) == want
 	})
 }
 
