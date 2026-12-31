@@ -295,8 +295,16 @@ type syncedRooms struct{ opened, kept, unread, muted, pinned int }
 // after the other: the framework isn't safe when two new rooms have the same person, and Zalo gets fewer calls at once.
 func (c *ZaloClient) openSynced(ctx context.Context, account Account, chats []api.SyncedConversation, seen lastSeen) (count syncedRooms, err error) {
 	var groups, people []model.ID
-	chats = slices.DeleteFunc(slices.Clone(chats), func(chat api.SyncedConversation) bool {
-		return !isNumber(string(chat.ThreadID)) || chat.Type == model.ThreadUser && !slices.ContainsFunc(chat.Messages, usable)
+	pinnedChats := c.allPinnedChats()
+	chats = slices.DeleteFunc(withPinned(chats, pinnedChats), func(chat api.SyncedConversation) bool {
+		if !isNumber(string(chat.ThreadID)) {
+			return true
+		}
+		if chat.Type != model.ThreadUser || slices.ContainsFunc(chat.Messages, usable) {
+			return false
+		}
+		// There is nothing to put into it, so only a pinned one gets a room.
+		return !pinnedChats[portalID(chat.Type, chat.ThreadID)] || c.hasRoom(chat.Type, chat.ThreadID)
 	})
 	for _, chat := range chats {
 		if chat.Type == model.ThreadGroup {

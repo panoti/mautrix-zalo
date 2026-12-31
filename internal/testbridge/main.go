@@ -36,7 +36,7 @@ const (
 	quiet = model.ID("9983")
 )
 
-var people = map[model.ID]string{own: "Chủ", "9991": "An", "9992": "Đường Bình", "9994": "Dung", old: "Cường", cloud: "My Documents", older: "Hà", oldest: "Khoa", quiet: "Lan"}
+var people = map[model.ID]string{own: "Chủ", "9991": "An", "9992": "Đường Bình", "9994": "Dung", old: "Cường", cloud: "My Documents", older: "Hà", oldest: "Khoa", quiet: "Lan", "9984": "Ngọc"}
 
 var groups = map[model.ID]string{group: "Nhóm thử", oldGroup: "Nhóm cũ"}
 

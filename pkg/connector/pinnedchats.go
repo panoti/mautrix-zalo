@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -108,6 +110,25 @@ func (c *ZaloClient) isPinnedChat(chat networkid.PortalID) (pinned, known bool) 
 	c.pinnedChats.mu.Lock()
 	defer c.pinnedChats.mu.Unlock()
 	return c.pinnedChats.pinned[chat], c.pinnedChats.known
+}
+
+// withPinned adds the pinned chats that the phone left out. It only has messages of the last two weeks, and an older chat
+// can still be at the top of the list. They come last, like the oldest ones.
+func withPinned(chats []api.SyncedConversation, pinned map[networkid.PortalID]bool) []api.SyncedConversation {
+	chats = slices.Clone(chats)
+	for _, id := range slices.Sorted(maps.Keys(pinned)) {
+		kind, chat, ok := parsePortalID(id)
+		if ok && !slices.ContainsFunc(chats, func(c api.SyncedConversation) bool { return c.Type == kind && c.ThreadID == chat }) {
+			chats = append(chats, api.SyncedConversation{Type: kind, ThreadID: chat})
+		}
+	}
+	return chats
+}
+
+func (c *ZaloClient) allPinnedChats() map[networkid.PortalID]bool {
+	c.pinnedChats.mu.Lock()
+	defer c.pinnedChats.mu.Unlock()
+	return maps.Clone(c.pinnedChats.pinned)
 }
 
 // localOf says whether a new room is to be muted and pinned, as far as that is known.

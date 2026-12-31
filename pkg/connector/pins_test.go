@@ -10,6 +10,7 @@ import (
 	"time"
 
 	zca "github.com/panoti/zca-go"
+	"github.com/panoti/zca-go/api"
 	"github.com/panoti/zca-go/model"
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/networkid"
@@ -19,6 +20,17 @@ import (
 func TestReadPinnedChats(t *testing.T) {
 	got := readPinnedChats([]string{"u9991", "g9999", "9992", "u", "", "x9993", "uabc"})
 	if len(got) != 2 || !got["u:9991"] || !got["g:9999"] {
+		t.Errorf("got %v", got)
+	}
+}
+
+func TestWithPinned(t *testing.T) {
+	chats := []api.SyncedConversation{{ThreadID: "9991"}, {ThreadID: "9999", Type: model.ThreadGroup}}
+	var got []string
+	for _, chat := range withPinned(chats, map[networkid.PortalID]bool{"u:9991": true, "u:9999": true, "u:9983": true, "g:9998": true, "odd": true}) {
+		got = append(got, string(portalID(chat.Type, chat.ThreadID)))
+	}
+	if strings.Join(got, " ") != "u:9991 g:9999 g:9998 u:9983 u:9999" || len(chats) != 2 {
 		t.Errorf("got %v", got)
 	}
 }
