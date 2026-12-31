@@ -88,8 +88,7 @@ func pinsKey(key networkid.PortalKey) database.Key {
 	return database.Key("zalo_pins/" + string(key.Receiver) + "/" + string(key.ID))
 }
 
-// loadPins returns ok false if the pins of this room were never asked for.
-func (c *ZaloClient) loadPins(ctx context.Context, r pinRoom) (state roomPins, ok bool, err error) {
+func (c *ZaloClient) loadPins(ctx context.Context, r pinRoom) (state roomPins, err error) {
 	text, err := c.connector.Bridge.DB.KV.GetWithError(ctx, pinsKey(r.key))
 	if err == nil && text != "" {
 		err = json.Unmarshal([]byte(text), &state)
@@ -98,9 +97,9 @@ func (c *ZaloClient) loadPins(ctx context.Context, r pinRoom) (state roomPins, o
 		err = nil
 	}
 	if state.Room != r.room {
-		return roomPins{Room: r.room}, false, err
+		return roomPins{Room: r.room}, err
 	}
-	return state, true, err
+	return state, err
 }
 
 func (c *ZaloClient) savePins(ctx context.Context, r pinRoom, state roomPins) {
@@ -158,7 +157,7 @@ func (c *ZaloClient) checkWaitingPins(ctx context.Context) {
 	}
 }
 
-// wantFirstPins checks the rooms that were never checked. The others wait for their next message.
+// wantFirstPins checks the rooms for which Zalo never told what is pinned. The others wait for their next message.
 func (c *ZaloClient) wantFirstPins(ctx context.Context) {
 	portals, err := c.connector.Bridge.DB.Portal.GetAllWithMXID(ctx)
 	if err != nil {
@@ -170,9 +169,9 @@ func (c *ZaloClient) wantFirstPins(ctx context.Context) {
 		if portal.Receiver != c.login.ID {
 			continue
 		}
-		if _, ok, err := c.loadPins(ctx, r); err != nil {
+		if state, err := c.loadPins(ctx, r); err != nil {
 			c.login.Log.Err(err).Str("portal_id", string(portal.ID)).Msg("Failed to look up the pinned messages of a room")
-		} else if !ok {
+		} else if !state.Known {
 			c.wantPins(r)
 		}
 	}
@@ -263,7 +262,7 @@ func (c *ZaloClient) matchPins(ctx context.Context, r pinRoom, asked bool) {
 	if !ok {
 		return
 	}
-	state, _, err := c.loadPins(ctx, r)
+	state, err := c.loadPins(ctx, r)
 	if err != nil {
 		log.Err(err).Msg("Failed to look up the pinned messages of a room")
 		return
