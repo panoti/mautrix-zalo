@@ -76,6 +76,8 @@ func TestDescribe(t *testing.T) {
 		{"phone.24", `{"params":"{\"customMsg\":{\"msg\":{\"vi\":\"Thẻ ngân hàng\"}}}"}`, "m.notice", "Thẻ ngân hàng"},
 		{"chat.recommended", `{"action":"recommened.calltime","params":"{\"duration\":65,\"calltype\":0}"}`, "m.notice", "📞 Voice call (1:05)"},
 		{"chat.recommended", `{"action":"recommened.misscall","params":"{\"calltype\":1}"}`, "m.notice", "📞 Missed video call"},
+		{"webchat", `{"title":"An đã ghim tin nhắn Chào.","action":"msginfo.actionlist","params":"{\"msg\":{\"vi\":\"%1$s đã ghim tin nhắn %2$s.\"}}"}`, "m.notice", "An đã ghim tin nhắn Chào."},
+		{"webchat", `{"action":"msginfo.actionlist"}`, "m.notice", "Unsupported message (webchat), see it in Zalo"},
 		{"phone.99", `{}`, "m.notice", "Unsupported message (phone.99), see it in Zalo"},
 		{"chat.new", `{}`, "m.notice", "Unsupported message (chat.new), see it in Zalo"},
 	} {

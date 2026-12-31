@@ -18,7 +18,7 @@ func main() {
 		Name:        "mautrix-zalo",
 		URL:         "https://github.com/panoti/mautrix-zalo",
 		Description: "A Matrix-Zalo puppeting bridge.",
-		Version:     "0.6.2",
+		Version:     "0.6.3",
 		Connector:   &connector.ZaloConnector{},
 	}
 	bridge.InitVersion(Tag, Commit, BuildTime)

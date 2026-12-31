@@ -132,8 +132,10 @@ func describe(data model.MessageData) *event.MessageEventContent {
 	}
 	if label == "" {
 		result.MsgType = event.MsgNotice
-		// The phone keeps notices of Zalo as messages of many kinds. They say what they are about.
-		if notice := noticeText(data, attachment); notice != "" && strings.HasPrefix(data.MsgType, "phone.") {
+		// The phone keeps notices of Zalo as messages of many kinds, and live ones, such as who pinned a message, come as
+		// a text that isn't one. They say what they are about.
+		isNotice := data.MsgType == "webchat" || strings.HasPrefix(data.MsgType, "phone.")
+		if notice := noticeText(data, attachment); notice != "" && isNotice {
 			result.Body = notice
 			return result
 		}

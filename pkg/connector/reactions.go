@@ -130,7 +130,7 @@ func reference(message *database.Message, chat model.ID) (model.MessageRef, erro
 		return model.MessageRef{}, errors.New("the details of that message from Zalo are missing")
 	}
 	if strings.HasPrefix(string(message.ID), phonePrefix) {
-		return model.MessageRef{}, errors.New("that message has no number of Zalo's")
+		return model.MessageRef{}, errNoZaloID
 	}
 	return model.MessageRef{
 		MsgID: model.ID(message.ID), CliMsgID: model.ID(meta.CliMsgID), UIDFrom: model.ID(message.SenderID), IDTo: chat,

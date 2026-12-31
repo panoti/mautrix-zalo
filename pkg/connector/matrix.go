@@ -169,6 +169,9 @@ func (c *ZaloClient) toZalo(ctx context.Context, content *event.MessageEventCont
 	})
 }
 
+// errNoZaloID is shown to the owner.
+var errNoZaloID = errors.New("the phone sent that message without its ID, so this only works in the Zalo app")
+
 // quote describes a message to reply to or to pin. Zalo wants its text again, which only Matrix has.
 func (c *ZaloClient) quote(ctx context.Context, room id.RoomID, target *database.Message) (*model.Quote, error) {
 	meta, ok := target.Metadata.(*MessageMetadata)
@@ -176,7 +179,7 @@ func (c *ZaloClient) quote(ctx context.Context, room id.RoomID, target *database
 		return nil, errors.New("the details of that message from Zalo are missing")
 	}
 	if strings.HasPrefix(string(target.ID), phonePrefix) {
-		return nil, errors.New("that message has no number of Zalo's")
+		return nil, errNoZaloID
 	}
 	quote := &model.Quote{
 		MsgType: meta.MsgType, UIDFrom: model.ID(target.SenderID), MsgID: model.ID(target.ID),
