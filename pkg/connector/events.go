@@ -285,7 +285,7 @@ func (c *ZaloClient) queue(e model.Event) {
 		switch e.Type {
 		case model.GroupNewPinTopic, model.GroupUnpinTopic, model.GroupUpdatePinTopic, model.GroupReorderPinTopic,
 			model.GroupUpdateBoard, model.GroupRemoveBoard, model.GroupUpdateTopic, model.GroupRemoveTopic:
-			c.pinsChanged(model.ThreadGroup, e.ThreadID)
+			c.pinsChanged(model.ThreadGroup, e.ThreadID, false)
 			return
 		}
 		c.send(&simplevent.ChatResync{

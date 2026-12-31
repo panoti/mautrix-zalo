@@ -178,12 +178,13 @@ func (c *ZaloClient) wantFirstPins(ctx context.Context) {
 	}
 }
 
-// pinsChanged checks a room after what Zalo sent before was handled there, since that can be the pinned message.
-func (c *ZaloClient) pinsChanged(kind model.ThreadType, chat model.ID) {
+// pinsChanged checks a room after what came before was handled there, since that can be the pinned message. asked is true
+// if its owner made the change.
+func (c *ZaloClient) pinsChanged(kind model.ThreadType, chat model.ID, asked bool) {
 	meta := c.existing(bridgev2.RemoteEventChatResync, kind, chat, c.ownID(), time.Time{})
 	meta.PostHandleFunc = func(_ context.Context, portal *bridgev2.Portal) {
 		if r := (pinRoom{portal.PortalKey, portal.MXID}); r.room != "" {
-			go c.matchPins(c.login.Log.WithContext(c.connector.Bridge.BackgroundCtx), r, false)
+			go c.matchPins(c.login.Log.WithContext(c.connector.Bridge.BackgroundCtx), r, asked)
 		}
 	}
 	c.send(&simplevent.ChatResync{EventMeta: meta})
@@ -192,10 +193,10 @@ func (c *ZaloClient) pinsChanged(kind model.ThreadType, chat model.ID) {
 func (c *ZaloClient) friendEvent(e *model.FriendEvent) {
 	switch e.Type {
 	case model.FriendPinCreate, model.FriendPinUnpin, model.FriendPinReorder:
-		c.pinsChanged(model.ThreadUser, e.ThreadID)
+		c.pinsChanged(model.ThreadUser, e.ThreadID, false)
 	case model.FriendPinForceSync:
 		for _, chat := range e.Data.ConversationIDs {
-			c.pinsChanged(model.ThreadUser, chat)
+			c.pinsChanged(model.ThreadUser, chat, false)
 		}
 		if len(e.Data.ConversationIDs) == 0 {
 			c.pins.mu.Lock()
@@ -226,8 +227,9 @@ func (zc *ZaloConnector) handleMatrixPins(_ context.Context, e *event.Event) {
 		if err != nil || login == nil || login.UserMXID != e.Sender {
 			return
 		}
-		if client, ok := login.Client.(*ZaloClient); ok {
-			client.matchPins(login.Log.WithContext(ctx), pinRoom{portal.PortalKey, e.RoomID}, true)
+		client, isZalo := login.Client.(*ZaloClient)
+		if kind, chat, ok := parsePortalID(portal.ID); ok && isZalo {
+			client.pinsChanged(kind, chat, true)
 		}
 	}()
 }
@@ -247,7 +249,7 @@ func (c *ZaloClient) lockPins(chat networkid.PortalID) (unlock func()) {
 }
 
 var (
-	errFirstPins   = errors.New("I only now asked Zalo what is pinned in this chat. Please try again")
+	errFirstPins   = errors.New("what is pinned in this chat was only now read from Zalo, please try again")
 	errNotInZalo   = errors.New("Zalo doesn't have this message")
 	errTooManyPins = errors.New("this chat has as many pins as Zalo allows. Unpin one first")
 )
