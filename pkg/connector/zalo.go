@@ -56,6 +56,11 @@ type Account interface {
 	GetUnreadMark(ctx context.Context) (api.UnreadMarks, error)
 	AddUnreadMark(ctx context.Context, threadID model.ID, threadType model.ThreadType) (updateID model.ID, err error)
 	RemoveUnreadMark(ctx context.Context, threadID model.ID, threadType model.ThreadType) (updateID model.ID, err error)
+	GetPinConversations(ctx context.Context) (api.PinnedConversations, error)
+	SetPinnedConversations(ctx context.Context, pinned bool, threadIDs []model.ID, threadType model.ThreadType) error
+	GetPinnedMessages(ctx context.Context, threadID model.ID, threadType model.ThreadType) (api.PinnedMessages, error)
+	PinMessage(ctx context.Context, message model.PinnedContent, version model.Int, threadID model.ID, threadType model.ThreadType) error
+	UnpinMessage(ctx context.Context, item model.PinnedTopicRef, version model.Int, threadID model.ID, threadType model.ThreadType) error
 	GetCloudMessage(ctx context.Context, groupID model.ID, options api.GetCloudMessageOptions) (api.GetCloudMessageResponse, error)
 }
 

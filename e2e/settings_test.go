@@ -200,6 +200,7 @@ func (w *world) unreadChats(admin, an id.RoomID) {
 	w.zalo("POST", "/seen", []any{seen(0, "9993", "801"), seen(0, "9981", "811"), seen(0, "9982", "820")}, nil)
 	w.zalo("POST", "/mute", map[string]any{"Chat": chat(1, "9998"), "Seconds": -1}, nil)
 	w.zalo("POST", "/mark", map[string]any{"Chat": chat(1, "9998"), "Marked": true}, nil)
+	w.zalo("POST", "/pinchat", map[string]any{"Chat": chat(0, "9983"), "Pinned": true}, nil)
 	group := func() id.RoomID {
 		found := w.find("", ghost("9992"), "nhóm hôm kia")
 		return found[len(found)-1].RoomID
@@ -211,7 +212,7 @@ func (w *world) unreadChats(admin, an id.RoomID) {
 		rooms, err := w.client.JoinedRooms(context.Background())
 		return err == nil && !slices.Contains(rooms.JoinedRooms, before) && !slices.Contains(rooms.JoinedRooms, an)
 	})
-	if said := w.sync(admin); !strings.HasPrefix(said, "Done: 3 chats have their room now, 2 of them unread, 1 muted.") {
+	if said := w.sync(admin); !strings.HasPrefix(said, "Done: 4 chats have their room now, 2 of them unread, 1 muted, 1 pinned.") {
 		w.t.Errorf("the bridge said %q", said)
 	}
 	room := w.message("", ghost("9981"), "chưa đọc hai").RoomID
@@ -225,6 +226,13 @@ func (w *world) unreadChats(admin, an id.RoomID) {
 		w.t.Error("the message that was read is in another room")
 	}
 	w.eventually("the settings in the new room", func() bool { return group() != before && w.isMuted(group()) && w.isMarked(group()) })
+	pinned := w.message("", ghost("9983"), "lâu rồi").RoomID
+	w.eventually("the pin of the new room", func() bool { return w.isFavourite(pinned) })
+	if w.isFavourite(room) {
+		w.t.Error("a chat that isn't pinned is")
+	}
+	w.mayPin(pinned, 0)
+	w.mayPin(group(), 50)
 	if len(w.find("", "", "cũ quá")) != 0 {
 		w.t.Error("more unread chats than wanted")
 	}

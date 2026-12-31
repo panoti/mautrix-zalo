@@ -32,9 +32,11 @@ const (
 	// These two are older still, and only come along if they are unread.
 	older  = model.ID("9981")
 	oldest = model.ID("9982")
+	// This one is read, but can be pinned.
+	quiet = model.ID("9983")
 )
 
-var people = map[model.ID]string{own: "Chủ", "9991": "An", "9992": "Đường Bình", "9994": "Dung", old: "Cường", cloud: "My Documents", older: "Hà", oldest: "Khoa"}
+var people = map[model.ID]string{own: "Chủ", "9991": "An", "9992": "Đường Bình", "9994": "Dung", old: "Cường", cloud: "My Documents", older: "Hà", oldest: "Khoa", quiet: "Lan"}
 
 var groups = map[model.ID]string{group: "Nhóm thử", oldGroup: "Nhóm cũ"}
 
@@ -79,6 +81,7 @@ type fake struct {
 	Reactions []reaction
 	Installed []model.Int // sets of stickers
 	settings
+	pins
 	sent    []sent
 	calls   []call
 	files   map[string][]byte
@@ -261,6 +264,7 @@ func (f *fake) SyncMessages(ctx context.Context, options api.SyncMessagesOptions
 			model.MessageData{MsgID: "812", UIDFrom: older, Content: text("chưa đọc một")},
 			model.MessageData{MsgID: "813", UIDFrom: older, Content: text("chưa đọc hai")}),
 		chat(model.ThreadUser, oldest, model.MessageData{MsgID: "821", UIDFrom: oldest, Content: text("cũ quá")}),
+		chat(model.ThreadUser, quiet, model.MessageData{MsgID: "831", UIDFrom: quiet, Content: text("lâu rồi")}),
 	}
 	all := slices.Clone(answer.Conversations)
 	for i := range all {
@@ -500,10 +504,14 @@ func (f *fake) GetGroupInfo(_ context.Context, ids ...model.ID) (api.GroupInfoRe
 	answer := api.GroupInfoResponse{GridInfoMap: map[model.ID]api.GroupInfoEntry{}}
 	for _, id := range ids {
 		if name := groups[id]; name != "" {
-			answer.GridInfoMap[id] = api.GroupInfoEntry{
+			entry := api.GroupInfoEntry{
 				GroupInfo:  model.GroupInfo{GroupID: id, Name: name, TotalMember: 3, CreatorID: own, AdminIDs: []model.ID{"9991"}},
 				MemVerList: []string{"9990_1", "9991_1", "9992_1"},
 			}
+			if id == oldGroup {
+				entry.Setting.SetTopicOnly = 1
+			}
+			answer.GridInfoMap[id] = entry
 		}
 	}
 	return answer, nil
@@ -582,6 +590,7 @@ func (f *fake) serve(address string) {
 		f.save()
 	})
 	f.serveSettings()
+	f.servePins()
 	http.HandleFunc("POST /stickers", func(_ http.ResponseWriter, r *http.Request) {
 		var sets []model.Int
 		if err := json.NewDecoder(r.Body).Decode(&sets); err != nil {

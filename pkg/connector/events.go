@@ -50,6 +50,8 @@ func (c *ZaloClient) handleEvent(ctx context.Context, account Account, e model.E
 		go func() {
 			c.refreshMutes(ctx, account)
 			c.refreshUnreadMarks(ctx, account)
+			c.refreshPinnedChats(ctx, account)
+			c.wantFirstPins(ctx)
 		}()
 		c.syncIfWanted()
 		return
@@ -74,6 +76,9 @@ func (c *ZaloClient) handleEvent(ctx context.Context, account Account, e model.E
 		return
 	case *model.UnreadMarkChanged:
 		c.unreadMarkChanged(e)
+		return
+	case *model.PinnedChatsChanged:
+		c.pinnedChatsChanged(e)
 		return
 	case *model.SyncEvent:
 		c.login.Log.Info().Str("act", e.Act).Strs("fields", signalFields(e.Data)).Msg("Signal from the phone")
@@ -274,7 +279,15 @@ func (c *ZaloClient) queue(e model.Event) {
 		for _, seen := range e.Chats {
 			c.readElsewhere(seen)
 		}
+	case *model.FriendEvent:
+		c.friendEvent(e)
 	case *model.GroupEvent:
+		switch e.Type {
+		case model.GroupNewPinTopic, model.GroupUnpinTopic, model.GroupUpdatePinTopic, model.GroupReorderPinTopic,
+			model.GroupUpdateBoard, model.GroupRemoveBoard, model.GroupUpdateTopic, model.GroupRemoveTopic:
+			c.pinsChanged(model.ThreadGroup, e.ThreadID)
+			return
+		}
 		c.send(&simplevent.ChatResync{
 			EventMeta:       c.existing(bridgev2.RemoteEventChatResync, model.ThreadGroup, e.ThreadID, c.ownID(), time.Time{}),
 			GetChatInfoFunc: c.GetChatInfo,
@@ -314,6 +327,7 @@ func (c *ZaloClient) sendMessage(chat networkid.PortalKey, id networkid.MessageI
 			LogContext: func(l zerolog.Context) zerolog.Context {
 				return l.Str("message_id", string(m.Data.MsgID)).Str("message_type", m.Data.MsgType)
 			},
+			PostHandleFunc: func(_ context.Context, portal *bridgev2.Portal) { c.wantPins(pinRoom{portal.PortalKey, portal.MXID}) },
 		},
 		ID:                 id,
 		Data:               m,

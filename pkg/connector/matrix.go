@@ -91,7 +91,7 @@ func (c *ZaloClient) HandleMatrixMessage(ctx context.Context, msg *bridgev2.Matr
 			}
 		}
 		if msg.ReplyTo != nil {
-			content.Quote, err = c.quote(ctx, msg.Portal, msg.ReplyTo)
+			content.Quote, err = c.quote(ctx, msg.Portal.MXID, msg.ReplyTo)
 			if err != nil {
 				// The words matter more than what they answer.
 				c.login.Log.Err(err).Msg("Sending a reply without its quote")
@@ -169,8 +169,8 @@ func (c *ZaloClient) toZalo(ctx context.Context, content *event.MessageEventCont
 	})
 }
 
-// quote describes the message that is replied to. Zalo wants its text again, which only Matrix has.
-func (c *ZaloClient) quote(ctx context.Context, portal *bridgev2.Portal, target *database.Message) (*model.Quote, error) {
+// quote describes a message to reply to or to pin. Zalo wants its text again, which only Matrix has.
+func (c *ZaloClient) quote(ctx context.Context, room id.RoomID, target *database.Message) (*model.Quote, error) {
 	meta, ok := target.Metadata.(*MessageMetadata)
 	if !ok || meta.CliMsgID == "" {
 		return nil, errors.New("the details of that message from Zalo are missing")
@@ -186,13 +186,13 @@ func (c *ZaloClient) quote(ctx context.Context, portal *bridgev2.Portal, target 
 		quote.Content.Object = meta.Content
 		return quote, nil
 	}
-	original, err := portal.Bridge.Bot.GetEvent(ctx, portal.MXID, target.MXID)
+	original, err := c.connector.Bridge.Bot.GetEvent(ctx, room, target.MXID)
 	if err != nil {
-		return nil, fmt.Errorf("failed to read the message replied to: %w", err)
+		return nil, fmt.Errorf("failed to read that message: %w", err)
 	}
 	content, ok := original.Content.Parsed.(*event.MessageEventContent)
 	if !ok || content.Body == "" {
-		return nil, errors.New("the message replied to has no text")
+		return nil, errors.New("that message has no text")
 	}
 	quote.Content.Text = c.toZalo(ctx, content).Text
 	return quote, nil

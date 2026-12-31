@@ -35,16 +35,21 @@ func TestChooseChats(t *testing.T) {
 		{ThreadID: "9995", MsgID: "1"}, // the number of its last message isn't known
 		{ThreadID: "9997", MsgID: "9"},
 	})
+	none := func(networkid.PortalID) bool { return false }
+	some := func(chat networkid.PortalID) bool { return chat == "u:9991" || chat == "g:9994" || chat == "u:9996" }
 	for _, test := range []struct {
+		pinned           func(networkid.PortalID) bool
 		seen             lastSeen
 		most, mostUnread int
 		want             string
 	}{
-		{seen, 2, 20, "9991 9992 9994 9997"}, {seen, 2, 1, "9991 9992 9994"}, {seen, 2, 0, "9991 9992"}, {seen, 1, 5, "9991 9994 9997"},
-		{lastSeen{}, 3, 20, "9991 9992 9993"}, {seen, 100, 20, "9991 9992 9993 9994 9994 9995 9996 9997"},
+		{none, seen, 2, 20, "9991 9992 9994 9997"}, {none, seen, 2, 1, "9991 9992 9994"}, {none, seen, 2, 0, "9991 9992"},
+		{none, seen, 1, 5, "9991 9994 9997"}, {none, lastSeen{}, 3, 20, "9991 9992 9993"},
+		{none, seen, 100, 20, "9991 9992 9993 9994 9994 9995 9996 9997"},
+		{some, seen, 2, 1, "9991 9992 9994 9994 9996"}, {some, seen, 1, 0, "9991 9994 9996"},
 	} {
 		var got []string
-		for _, chat := range chooseChats(all, test.seen, test.most, test.mostUnread) {
+		for _, chat := range chooseChats(all, test.pinned, test.seen, test.most, test.mostUnread) {
 			got = append(got, string(chat.ThreadID))
 		}
 		if strings.Join(got, " ") != test.want {

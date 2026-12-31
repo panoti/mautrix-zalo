@@ -66,6 +66,8 @@ type ZaloClient struct {
 	reactions   oldReactions
 	mutes       mutes
 	unreadMarks unreadMarks
+	pinnedChats pinnedChats
+	pins        pinnedMessages
 }
 
 var (

@@ -102,13 +102,13 @@ func (c *ZaloClient) GetChatInfo(ctx context.Context, portal *bridgev2.Portal) (
 	if !ok {
 		return nil, fmt.Errorf("not a Zalo chat: %s", portal.ID)
 	}
-	var mute *bridgev2.UserLocalPortalInfo
-	if portal.MXID == "" { // the others are told in mute.go
-		mute = c.muteOf(portal.ID)
+	var local *bridgev2.UserLocalPortalInfo
+	if portal.MXID == "" { // the others are told in mute.go and pinnedchats.go
+		local = c.localOf(portal.ID)
 	}
 	if kind == model.ThreadUser {
 		info := c.directChat(chat)
-		info.UserLocal = mute
+		info.UserLocal = local
 		return info, nil
 	}
 	account, err := c.connected()
@@ -124,7 +124,7 @@ func (c *ZaloClient) GetChatInfo(ctx context.Context, portal *bridgev2.Portal) (
 		return nil, errors.New("Zalo doesn't know this group, or you are not in it any more")
 	}
 	info := c.groupChat(ctx, account, group)
-	info.UserLocal = mute
+	info.UserLocal = local
 	return info, nil
 }
 
@@ -134,8 +134,11 @@ func (c *ZaloClient) directChat(other model.ID) *bridgev2.ChatInfo {
 	members.Set(bridgev2.ChatMember{EventSender: c.sender(other)})
 	kind := database.RoomTypeDM
 	return &bridgev2.ChatInfo{
-		Type:    &kind,
-		Members: &bridgev2.ChatMemberList{IsFull: true, OtherUserID: networkid.UserID(other), MemberMap: members},
+		Type: &kind,
+		Members: &bridgev2.ChatMemberList{
+			IsFull: true, OtherUserID: networkid.UserID(other), MemberMap: members,
+			PowerLevels: &bridgev2.PowerLevelOverrides{Events: map[event.Type]int{event.StatePinnedEvents: 0}},
+		},
 		// Only the phone has old messages of these, see phone.go.
 		CanBackfill: true,
 	}
@@ -172,10 +175,13 @@ func (c *ZaloClient) groupChat(ctx context.Context, account Account, group api.G
 		name = strings.Join(names[:min(len(names), 3)], ", ")
 	}
 	kind := database.RoomTypeDefault
-	// Whether everyone may change the name and the picture is a setting of the group.
-	change := 0
+	// Whether everyone may change the name and the picture, and whether they may pin, are settings of the group.
+	change, pin := 0, 0
 	if group.Setting.BlockName != 0 {
 		change = deputyLevel
+	}
+	if group.Setting.SetTopicOnly != 0 {
+		pin = deputyLevel
 	}
 	return &bridgev2.ChatInfo{
 		Name:   &name,
@@ -184,7 +190,9 @@ func (c *ZaloClient) groupChat(ctx context.Context, account Account, group api.G
 		Type:   &kind,
 		Members: &bridgev2.ChatMemberList{
 			IsFull: total == len(ids)+1, TotalMemberCount: total, MemberMap: members, ExcludeChangesFromTimeline: true,
-			PowerLevels: &bridgev2.PowerLevelOverrides{Events: map[event.Type]int{event.StateRoomName: change, event.StateRoomAvatar: change}},
+			PowerLevels: &bridgev2.PowerLevelOverrides{Events: map[event.Type]int{
+				event.StateRoomName: change, event.StateRoomAvatar: change, event.StatePinnedEvents: pin,
+			}},
 		},
 		CanBackfill: true,
 	}

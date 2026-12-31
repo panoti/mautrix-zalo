@@ -52,19 +52,24 @@ func (s lastSeen) ask(ctx context.Context, c *ZaloClient, account Account, chats
 	log.Int("asked", len(people)+len(groups)).Int("answers", len(list)).Msg("Asked Zalo how far the chats were read")
 }
 
-// chooseChats picks the latest chats, and of the older ones those with something unread.
-func chooseChats(all []api.SyncedConversation, seen lastSeen, most, mostUnread int) []api.SyncedConversation {
+// chooseChats picks the latest chats, and of the older ones those that are pinned or have something unread.
+func chooseChats(all []api.SyncedConversation, pinned func(networkid.PortalID) bool, seen lastSeen, most, mostUnread int) []api.SyncedConversation {
 	all = slices.DeleteFunc(slices.Clone(all), func(chat api.SyncedConversation) bool { return !isNumber(string(chat.ThreadID)) })
 	most = min(most, len(all))
 	chosen := slices.Clone(all[:most])
 	for _, chat := range all[most:] {
-		if len(chosen) == most+mostUnread {
-			break
+		if pinned(portalID(chat.Type, chat.ThreadID)) {
+			chosen = append(chosen, chat)
+			continue
+		}
+		if mostUnread == 0 {
+			continue
 		}
 		// The last message of a chat has no number if the phone doesn't know it, mostly for own ones.
 		read := seen.of(chat.Type, chat.ThreadID)
 		if read != nil && messageID(chat.LastMsgID, "") != "" && newer(chat.LastMsgID, read.MsgID) {
 			chosen = append(chosen, chat)
+			mostUnread--
 		}
 	}
 	return chosen

@@ -181,7 +181,7 @@ func (c *ZaloClient) ResolveIdentifier(ctx context.Context, identifier string, _
 func (c *ZaloClient) found(id model.ID, p person) *bridgev2.ResolveIdentifierResponse {
 	info := c.directChat(id)
 	if !c.hasRoom(model.ThreadUser, id) {
-		info.UserLocal = c.muteOf(portalID(model.ThreadUser, id))
+		info.UserLocal = c.localOf(portalID(model.ThreadUser, id))
 	}
 	return &bridgev2.ResolveIdentifierResponse{
 		UserID: networkid.UserID(id), UserInfo: p.info(),

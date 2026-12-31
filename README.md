@@ -22,6 +22,8 @@ Built on [zca-go](https://github.com/panoti/zca-go), the unofficial Zalo Web API
 | Reactions | ✔ | those that Zalo has |
 | Reactions from before the sync, as far back as Zalo has them | ✔ | |
 | Muted chats and unread marks | ✔ | ✔ if your server passes them on, see below |
+| Pinned chats, as favourites | ✔ | ✔ if your server passes them on, see below |
+| Pinned messages | ✔; notes, polls and old messages through a short notice | ✔ for everybody in the chat |
 | Recalled messages, read receipts | ✔ | ✔ |
 | Typing | ✔ | ✔ |
 | Location | ✔ | as a link to a map |
@@ -30,7 +32,7 @@ Built on [zca-go](https://github.com/panoti/zca-go), the unofficial Zalo Web API
 | Group name and picture | ✔ | ✔ |
 | Group members and roles | ✔ | |
 | Messages sent from your phone, or missed while offline | ✔ | |
-| Latest and unread chats, with the messages of the last two weeks, from your phone | ✔ | |
+| Latest, pinned and unread chats, with the messages of the last two weeks, from your phone | ✔ | |
 
 Zalo has no way to edit a message.
 
@@ -63,8 +65,8 @@ The sets of stickers installed in Zalo are in your app's picker, which needs dou
 `bridge.personal_filtering_spaces`. `stickers` lists them, `stickers find <words>` searches Zalo's store, and `stickers add` and
 `stickers remove` change only what is in Matrix.
 
-Muted chats and unread marks need double puppeting too, and `bridge.mute_only_on_create: false` if they should follow later
-changes. For the way back, your server has to send your account data to the bridge as `com.beeper.room_account_data` in its
+Muted chats, unread marks and pinned chats need double puppeting too, and `bridge.mute_only_on_create: false` and
+`bridge.tag_only_on_create: false` if they should follow later changes. For the way back, your server has to send your account data to the bridge as `com.beeper.room_account_data` in its
 transactions. Beeper's server does that; with others you need a helper that does.
 
 If Zalo Web takes over, the bridge says so and stops. Send `reconnect` to continue.

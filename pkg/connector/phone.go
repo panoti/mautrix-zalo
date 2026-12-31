@@ -168,7 +168,8 @@ func (c *ZaloClient) askPhone(ctx context.Context, account Account, seen lastSee
 		answer, err := account.SyncMessages(ctx, api.SyncMessagesOptions{
 			Choose: func(ctx context.Context, all []api.SyncedConversation) ([]api.SyncedConversation, error) {
 				seen.ask(ctx, c, account, all)
-				chosen := chooseChats(all, seen, c.connector.Config.SyncChats, c.connector.Config.SyncUnreadChats)
+				isPinned := func(chat networkid.PortalID) bool { pinned, _ := c.isPinnedChat(chat); return pinned }
+				chosen := chooseChats(all, isPinned, seen, c.connector.Config.SyncChats, c.connector.Config.SyncUnreadChats)
 				log.Info().Int("on_the_phone", len(all)).Int("chosen", len(chosen)).Msg("Chose the chats to get")
 				return chosen, nil
 			},
@@ -220,6 +221,9 @@ func (c *ZaloClient) askPhone(ctx context.Context, account Account, seen lastSee
 func (c *ZaloClient) phoneSync(ctx context.Context, account Account) string {
 	log := c.login.Log
 	seen := lastSeen{}
+	if _, known := c.isPinnedChat(""); !known {
+		c.refreshPinnedChats(ctx, account)
+	}
 	answer, account, err := c.askPhone(ctx, account, seen, func(text string) { c.tell(ctx, text) })
 	if err != nil {
 		log.Err(err).Msg("Failed to get chats from the phone")
@@ -239,9 +243,9 @@ func (c *ZaloClient) phoneSync(ctx context.Context, account Account) string {
 		return fmt.Sprintf("Failed to make all rooms: %v. %d are done. Send `sync` to go on.", err, rooms.opened)
 	}
 	reactions, err := c.fetchOldReactions(ctx, account)
-	result := fmt.Sprintf("Done: %d chats have their room now, %d of them unread, %d muted.", rooms.opened, rooms.unread, rooms.muted)
+	result := fmt.Sprintf("Done: %d chats have their room now, %d of them unread, %d muted, %d pinned.", rooms.opened, rooms.unread, rooms.muted, rooms.pinned)
 	if len(seen) == 0 {
-		result = fmt.Sprintf("Done: %d chats have their room now, %d of them muted. Zalo didn't say which are unread.", rooms.opened, rooms.muted)
+		result = fmt.Sprintf("Done: %d chats have their room now, %d of them muted, %d pinned. Zalo didn't say which are unread.", rooms.opened, rooms.muted, rooms.pinned)
 	}
 	if rooms.kept > 0 {
 		result += fmt.Sprintf(" %d had messages here already and stay as they are.", rooms.kept)
@@ -284,8 +288,8 @@ func phoneError(err error) string {
 
 const roomTimeout = 15 * time.Minute // its photos and files are copied too
 
-// syncedRooms counts the rooms of a sync. unread and muted are among the opened ones.
-type syncedRooms struct{ opened, kept, unread, muted int }
+// syncedRooms counts the rooms of a sync. unread, muted and pinned are among the opened ones.
+type syncedRooms struct{ opened, kept, unread, muted, pinned int }
 
 // openSynced makes the rooms. The chat with the newest message comes last, so that it is on top in every app. One room
 // after the other: the framework isn't safe when two new rooms have the same person, and Zalo gets fewer calls at once.
@@ -341,11 +345,12 @@ func (c *ZaloClient) openSynced(ctx context.Context, account Account, chats []ap
 				info.Members.MemberMap.Set(other)
 			}
 		}
-		var muted bool
+		var muted, pinned bool
 		if !c.hasRoom(chat.Type, chat.ThreadID) {
 			c.setUnreadMark(key.ID, false) // one that an earlier room had
-			info.UserLocal = c.muteOf(key.ID)
-			muted = info.UserLocal != nil && !info.UserLocal.MutedUntil.Equal(bridgev2.Unmuted)
+			info.UserLocal = c.localOf(key.ID)
+			muted = info.UserLocal != nil && info.UserLocal.MutedUntil != nil && !info.UserLocal.MutedUntil.Equal(bridgev2.Unmuted)
+			pinned, _ = c.isPinnedChat(key.ID)
 		}
 		filling := &syncedChat{messages: chat.Messages, seen: seen.of(chat.Type, chat.ThreadID)}
 		made := make(chan bool, 1)
@@ -354,6 +359,7 @@ func (c *ZaloClient) openSynced(ctx context.Context, account Account, chats []ap
 				Type: bridgev2.RemoteEventChatResync, PortalKey: key, Sender: c.sender(c.ownID()), CreatePortal: true,
 				PostHandleFunc: func(_ context.Context, portal *bridgev2.Portal) {
 					ok := portal.MXID != ""
+					c.wantPins(pinRoom{portal.PortalKey, portal.MXID})
 					go func() { // not in here: the room takes no more events until this is done
 						if ok {
 							for _, m := range filling.unread {
@@ -380,6 +386,9 @@ func (c *ZaloClient) openSynced(ctx context.Context, account Account, chats []ap
 				}
 				if muted {
 					count.muted++
+				}
+				if pinned {
+					count.pinned++
 				}
 			}
 		case <-time.After(roomTimeout):

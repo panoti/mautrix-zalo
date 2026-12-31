@@ -345,6 +345,7 @@ bridge:
   command_prefix: "!zalo"
   personal_filtering_spaces: true
   mute_only_on_create: false
+  tag_only_on_create: false
   permissions:
     "@owner:bridge.test": admin
 database:
@@ -706,6 +707,8 @@ func TestBridge(t *testing.T) {
 
 	w.oldReactions(admin, again)
 	w.settings(an)
+	w.pinnedChats(admin, an, groupRoom, again)
+	w.pinnedMessages(an, groupRoom, again)
 	w.unreadChats(admin, an)
 
 	w.say(admin, "logout 9990")
